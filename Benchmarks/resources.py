@@ -123,7 +123,7 @@ def trial(mode, args):
                 raise RuntimeError("Incomplete synthetic stream")
             time.sleep(args.settle)
             metrics = profile(process.pid, mode, args.codex, args.seconds)
-            if mode == "first-frame":
+            if mode in {"first-frame", "preloaded-frame"}:
                 if type(data["firstFrameMs"]) not in (float, int) or not 0 < data["firstFrameMs"] <= ready_ms:
                     raise RuntimeError("Missing or invalid first invocation")
                 metrics["first_invoke_to_flush_ms"] = data["firstFrameMs"]
@@ -167,7 +167,7 @@ def main():
     args.app = args.app.resolve(strict=True)
     modes = ["idle"]
     if args.compare_preload:
-        modes.extend(["preloaded", "first-frame"])
+        modes.extend(["preloaded", "first-frame", "preloaded-frame"])
     if args.codex:
         args.codex = args.codex.resolve(strict=True)
         modes.append("with-codex")

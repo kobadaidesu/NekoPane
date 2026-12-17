@@ -15,6 +15,7 @@ The script uses Python's standard library. It alternates forward and reverse ord
 | `idle` | The shortcut and menu are ready. No chat window has been created. |
 | `preloaded` | The same process eagerly creates a hidden panel and pet before readiness. |
 | `first-frame` | After startup the app constructs its first panel, focuses the editor, flushes display work, hides, then reports readiness. |
+| `preloaded-frame` | As above, but the panel is constructed before the first invocation timer starts. Process readiness still includes both steps. |
 | `with-codex` | The app has started a child with an isolated profile and read account and model information without creating a panel. |
 | `after-stream` | The app has displayed a synthetic answer of at least 100,000 characters and hidden the panel. |
 | `combined` | Both options are set. The panel displays the same synthetic answer and hides while the separate signed-out Codex server remains alive. The provider fixture supplies the answer. |
@@ -22,7 +23,7 @@ The script uses Python's standard library. It alternates forward and reverse ord
 The JSON contains raw samples and summaries per mode. Each metric includes the sample count, median, nearest-rank p95, minimum and maximum. Record the app revision, Swift, Xcode and Codex versions with the output.
 
 - `ready_ms` starts just before process creation and ends when the Python script observes the readiness file. It includes launch overhead, at most one normal 1 ms polling interval plus scheduling delay, and any work for that mode. Use the idle row for a fresh-process launch. System caches can remain warm. Measure first visible frame separately.
-- `first_invoke_to_flush_ms` includes the first panel construction, focus and client submission. The panel is hidden after this interval. This metric excludes process launch, event delivery and hardware scanout.
+- `first_invoke_to_flush_ms` measures focus and client submission. It includes panel construction in the cold case. The panel is hidden after this interval. This metric excludes process launch, event delivery and hardware scanout.
 - `app_footprint_ready_mb` comes from the app's Darwin `task_vm_info.phys_footprint` at readiness. Compare this against the 50 MB target. Report the sample time since the app can release memory after hiding.
 - `*_rss_mb` comes from the second `ps` sample. The process tree includes the app and its descendants. RSS sums can count shared pages more than once. All MB use 1,000,000 bytes.
 - `*_cpu_pct` is the change in cumulative CPU time divided by elapsed wall time, as a percentage of one core. On macOS, `ps` reports CPU time in hundredths of a second. One tick over ten seconds is 0.1 percentage points. A reading of zero can include work below that resolution. Repeat with `--seconds 60` when app CPU is close to the 0.5% target. Make sure the server stays alive for the entire sample.

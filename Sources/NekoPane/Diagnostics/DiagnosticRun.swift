@@ -11,7 +11,7 @@ enum DiagnosticRun {
         guard let mode = arguments.first else { return false }
         return ["--screenshots", "--profile-scroll", "--editor-probe", "--panel-performance",
                 "--measure-idle", "--measure-with-codex", "--measure-after-stream",
-                "--measure-preloaded", "--measure-first-frame", "--measure-combined"].contains(mode)
+                "--measure-preloaded", "--measure-first-frame", "--measure-preloaded-frame", "--measure-combined"].contains(mode)
     }
 
     static func start(_ app: NekoDelegate, arguments: [String]) async {
@@ -57,8 +57,11 @@ enum DiagnosticRun {
         switch arguments[0] {
         case "--measure-idle":
             guard app.loadedPanel == nil else { throw Failure("Panel loaded before first use") }
-        case "--measure-preloaded":
+        case "--measure-preloaded", "--measure-preloaded-frame":
             guard let panel = app.controller, !panel.visible else { throw Failure("Panel preloading failed") }
+            if arguments[0] == "--measure-preloaded-frame" {
+                firstFrame = try await PanelPerformance.firstInvocation(app)
+            }
         case "--measure-first-frame":
             guard app.loadedPanel == nil else { throw Failure("Expected a cold panel") }
             firstFrame = try await PanelPerformance.firstInvocation(app)
