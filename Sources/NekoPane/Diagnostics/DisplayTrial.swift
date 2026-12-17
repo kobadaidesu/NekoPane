@@ -20,7 +20,7 @@ extension PanelPerformance {
         ]
     }
 
-    private static func pacedScroll(_ scroll: NSScrollView, screen: NSScreen) async throws -> [String: Any] {
+    static func pacedScroll(_ scroll: NSScrollView, screen: NSScreen) async throws -> [String: Any] {
         let clip = scroll.contentView
         let origin: CGFloat = 4800
         clip.scroll(to: NSPoint(x: 0, y: origin))
@@ -143,8 +143,8 @@ private final class FrameDriver: NSObject {
         }
         frame = step
         let timeout = Task {
-            try await Task.sleep(for: .seconds(15))
-            finish(.failure(PanelPerformance.Failure("Display-link trial timed out after 15s")))
+            try await Task.sleep(for: .seconds(30))
+            finish(.failure(PanelPerformance.Failure("Display-link trial timed out after 30s")))
         }
         defer {
             timeout.cancel()

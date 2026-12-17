@@ -43,6 +43,42 @@ enum PanelPerformance {
         func forget(threadID: String) async {}
     }
 
+    static func profile(controller: PanelController, output: URL) async throws {
+        controller.switchMode(.temporary)
+        _ = try await invoke(controller)
+        defer {
+            ScrollProfile.active = nil
+            controller.hide(restore: false)
+        }
+        let fixture = Fixture()
+        guard let job = controller.session?.send(Question("Fixture"), via: fixture),
+              let screen = controller.panel.screen else { throw Failure("Could not start scroll profile") }
+        await job.value
+        try await Task.sleep(for: .milliseconds(180))
+        flush(controller.panel)
+        try verify(controller, fixture: fixture)
+        let (scroll, text) = try document(controller.pane.transcript)
+        let original = text.string
+        var trials = [[String: Any]]()
+        try Data().write(to: output.appendingPathExtension("ready"), options: .atomic)
+        for variant in ["sampled", "full", "noBackdrop", "noBackdrop", "full", "singleStyle"] {
+            let probe = ScrollProfile()
+            probe.backgrounds = variant == "sampled" || variant == "full"
+            if variant == "singleStyle" {
+                let style = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+                text.textStorage?.setAttributedString(NSAttributedString(string: original, attributes: [.font: style]))
+                flush(controller.panel)
+            }
+            ScrollProfile.active = probe
+            let metrics = try await pacedScroll(scroll, screen: screen)
+            ScrollProfile.active = nil
+            guard original == text.string else { throw Failure("Text changed in profile") }
+            trials.append(["variant": variant, "scroll": metrics, "drawing": probe.report()])
+            try JSONSerialization.data(withJSONObject: trials, options: [.sortedKeys, .prettyPrinted])
+                .write(to: output, options: .atomic)
+        }
+    }
+
     static func renderAndHide(_ controller: PanelController) async throws -> Int {
         controller.switchMode(.temporary)
         _ = try await invoke(controller)

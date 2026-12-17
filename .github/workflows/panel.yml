@@ -7,6 +7,7 @@ on:
       - Package.swift
       - 'scripts/diagnostics.sh'
       - 'scripts/test_vscode.py'
+      - 'scripts/profile_scroll.py'
       - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
@@ -49,6 +50,9 @@ jobs:
       - name: Verify VS Code focus and selection across two invocations
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
+      - name: Compare styled scrolling with two controls
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: python3 scripts/profile_scroll.py "$PANEL" dist/evidence
       - uses: actions/upload-artifact@v7
         if: always()
         with:
