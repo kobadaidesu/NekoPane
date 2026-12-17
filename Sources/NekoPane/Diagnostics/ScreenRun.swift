@@ -166,10 +166,27 @@ enum ScreenRun {
         let pane = controller.pane
         let editor = pane.composer.editor
         try key(40, "k", .command)
-        guard pane.showingPalette, pane.palette.search.currentEditor() != nil else {
+        guard pane.showingPalette, let field = pane.palette.search.currentEditor() as? NSTextView else {
             throw CaptureError("Command-K did not focus the search field")
         }
         try await recorder.capture("commands", hold: 0)
+        guard let table = pane.palette.subviews.compactMap({ ($0 as? NSScrollView)?.documentView as? NSTableView }).first,
+              table.numberOfRows > 7, table.visibleRect.maxY == table.rect(ofRow: 6).maxY else {
+            throw CaptureError("Opening the palette clipped a command")
+        }
+        let query = "zzz-404"
+        field.insertText(query, replacementRange: field.selectedRange())
+        try await wait("Unmatched query kept stale results") {
+            pane.palette.search.stringValue == query && table.numberOfRows == 0
+        }
+        try key(36, "\r", [])
+        guard pane.showingPalette, controller.session === chat,
+              pane.palette.subviews.contains(where: {
+                  ($0 as? NSTextField)?.stringValue == localized("No results", "該当する項目がありません") && !$0.isHidden
+              }) else {
+            throw CaptureError("Empty results did not leave search ready for another query")
+        }
+        try await recorder.capture("no-results", hold: 0)
         try key(53, "\u{1B}", [])
         guard controller.visible, !pane.showingPalette, panel.firstResponder === editor else {
             throw CaptureError("Escape closed the panel with the command palette open")
