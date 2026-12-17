@@ -86,6 +86,19 @@ The native fixture includes a fenced Swift example, Japanese text and emoji. The
 
 The last two rows are a stress test that bypasses normal batching. The first three include the session. Hidden work avoids layout, leaving parsing, styling and layout of the unseen answer for reopening. Never add component medians together to predict end-to-end latency. A useful next trace separates TextKit’s first viewport, scrolling to the end and window submission on the same invocation.
 
+### Reopening while a reply finishes
+
+In a separate test the user had already seen the first 380 chunks (97,280 characters). Eleven more chunks (2,720 characters) arrived while the panel was hidden. The [probe](../Sources/NekoPane/Diagnostics/PanelPerformance.swift) required unchanged hidden text storage, a complete code block and the final marker in view. It waited for the opening animation to finish before hiding. The timer starts at the next invocation.
+
+| Same conversation, 21 trials each | Key editor | Frame submitted | Over 50 ms |
+| --- | ---: | ---: | ---: |
+| [Rebuild the transcript](https://github.com/kobadaidesu/NekoPane/actions/runs/50044765255) | 78.64 / 103.82 | 84.72 / 113.48 | 21 |
+| [Apply the unread suffix](https://github.com/kobadaidesu/NekoPane/actions/runs/50047771455) | 22.56 / 40.61 | 32.32 / 49.94 | 1 |
+
+Keeping the same text storage also lets a reader select an earlier passage, hide the panel and return to that selection at the same scroll position. The [native test](../Tests/NekoPaneTests/PanelTests.swift) checks this separately. A replacement from the server still replaces the current answer. Changing conversations rebuilds the transcript.
+
+These were separate hosts. In the [same jobs](measurements/panel.tsv), the median empty-panel submission changed from 12.65 to 8.74 ms. The entire difference in the table cannot be attributed to the change. In the second job, all ten **fully unseen** replies still took over 50 ms to reopen, with a median of 67.84 ms and a maximum of 302.42 ms. Reusing the visible prefix cannot help when there is no prefix.
+
 ### Scroll cost
 
 Each trial moves 48 points per display callback, 60 steps in each direction starting 4,800 points into the document. Interval CPU comes from the main thread’s CPU clock. The skipped-slot estimate compares each display-link timestamp with the previous target and period. Callback gaps use a separate wall clock. Other work on the desktop can delay a callback.
