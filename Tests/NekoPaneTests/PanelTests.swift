@@ -123,6 +123,42 @@ struct PanelTests {
         #expect(chat.exchanges.count == 2)
     }
 
+    @Test func aMissingCLILeadsToAccountSettingsWithoutStartingLoginOrResending() async throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let provider = CodexClient(executable: nil, home: home)
+        let library = ChatLibrary(store: nil)
+        let chat = library.newChat(in: .temporary(UUID()))
+        let controller = PanelController(library: library, provider: provider,
+                                         shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        var destinations = [PreferencesTab]()
+        controller.showSettings = { destinations.append($0) }
+        controller.signIn = { Issue.record("Opening Settings started login") }
+        let screen = try #require(NSScreen.main)
+        defer { controller.hide() }
+        controller.open(chat, screen: screen)
+        try key(43, ",", controller.panel, flags: .command)
+        try #require(destinations == [.general] && !controller.visible)
+        controller.open(chat, screen: screen)
+        let editor = controller.pane.composer.editor
+        editor.insertText("Go defer", replacementRange: editor.selectedRange())
+        try key(36, "\r", controller.panel)
+        while chat.busy { await Task.yield() }
+        try #require(chat.phase == .failed(.unavailable))
+        try #require(!controller.pane.noticeAction.isHidden)
+        try sendButtonAction(controller.pane.noticeAction)
+        #expect(!controller.visible)
+        controller.open(chat, screen: screen)
+        try key(43, ",", controller.panel, flags: .command)
+        #expect(destinations == [.general, .account, .account])
+        #expect(!controller.visible)
+        #expect(chat.exchanges.count == 1)
+        #expect(await !provider.isRunning)
+    }
+
     @Test func hidingWhileReadingAnAnswerPreservesTheSelectionAndScrollPosition() async throws {
         _ = NSApplication.shared
         let name = UUID().uuidString
