@@ -29,11 +29,11 @@ The [HistoryStore](../Sources/NekoCore/HistoryStore.swift) actor owns the SQLite
 
 ## Read the answer
 
-The first text changes the session to `streaming`. The visible panel processes the first chunk without waiting for a timer. For a continuous stream it schedules the next text mutation from the last one, typically every two display intervals. This bounds the rate of text updates to 30–60 per second while leaving time for input and scrolling. Sparse chunks can arrive after the deadline and display immediately. Actual presentation depends on layout and drawing costs.
+The first text changes the session to `streaming`. The visible panel processes the first chunk without waiting for a timer. For a continuous stream it schedules the next text mutation from the last one, typically every two display intervals. This targets 30–60 text updates per second while leaving time for input and scrolling. Sparse chunks can arrive after the deadline and display immediately. Actual presentation depends on layout and drawing costs.
 
 [MarkdownStream](../Sources/NekoCore/Markdown/MarkdownStream.swift) keeps the unfinished line and open code fence. It emits complete rows and a replaceable preview. For a long unfinished line, the parser appends plain text until the line ends. [TranscriptView](../Sources/NekoPane/Transcript/TranscriptView.swift) updates the tail of a selectable TextKit 2 document. Scrolling up suspends automatic following. The original answer remains available for copying.
 
-The hidden panel skips transcript updates. Reopening rebuilds a stale transcript from session state. The optional [pet](Pets.md) plays short animations on state changes. Its desktop sleeping pose stays still.
+The hidden panel skips transcript updates. It records the byte count of unread UTF-8 deltas, including any pending display batch. Reopening the same session appends that suffix from the authoritative answer and preserves the reading position. A correction replaces the current answer. A new turn begun while hidden or a different session object requires a full rebuild. The optional [pet](Pets.md) plays short animations on state changes. Its desktop sleeping pose stays still.
 
 ## Stop, recover, and quit
 
