@@ -7,7 +7,7 @@ import QuartzCore
 /// Requires a running app, isolated defaults and a WindowServer session.
 @MainActor
 enum PanelPerformance {
-    private struct Failure: LocalizedError {
+    struct Failure: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }
         var errorDescription: String? { message }
@@ -52,6 +52,41 @@ enum PanelPerformance {
         return latency
     }
 
+    static func profile(
+        controller: PanelController, output: URL, variant: ScrollProfile.Variant
+    ) async throws {
+        controller.switchMode(.temporary)
+        _ = try await invoke(controller)
+        defer {
+            ScrollProfile.active = nil
+            controller.hide(restore: false)
+        }
+        let fixture = Fixture()
+        let probe = ScrollProfile(variant)
+        ScrollProfile.active = probe
+        guard let job = controller.session?.send(Question("Fixture"), via: fixture),
+              let screen = controller.panel.screen else { throw Failure("Could not start scroll profile") }
+        await job.value
+        try await Task.sleep(for: .milliseconds(180))
+        flush(controller.panel)
+        try verify(controller, fixture: fixture)
+        let (scroll, text) = try document(controller.pane.transcript)
+        let original = text.string
+        if variant == .singleStyle {
+            let style = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+            text.textStorage?.setAttributedString(NSAttributedString(string: original, attributes: [.font: style]))
+            flush(controller.panel)
+        }
+        if variant == .sampled {
+            try Data().write(to: output.appendingPathExtension("ready"), options: .atomic)
+        }
+        let metrics = try await pacedScroll(scroll, screen: screen)
+        guard original == text.string else { throw Failure("Text changed in profile") }
+        let trial: [String: Any] = ["variant": variant.rawValue, "scroll": metrics, "drawing": probe.report()]
+        try JSONSerialization.data(withJSONObject: trial, options: [.sortedKeys, .prettyPrinted])
+            .write(to: output, options: .atomic)
+    }
+
     static func renderAndHide(_ controller: PanelController) async throws -> Int {
         controller.switchMode(.temporary)
         _ = try await invoke(controller)
@@ -83,7 +118,7 @@ enum PanelPerformance {
         let replay = try await replayTrials(controller, fixture: fixture)
         let stream = try await appendTrial(controller, fixture: fixture)
         let scrolling = try await scrollTrial(controller, fixture: fixture)
-        let report: [String: Any] = [
+        var report: [String: Any] = [
             "os": process.operatingSystemVersionString, "logicalCPUs": process.activeProcessorCount,
             "screenMaximumHz": screen.maximumFramesPerSecond, "backingScale": screen.backingScaleFactor,
             "panelWidthPt": controller.panel.frame.width, "panelHeightPt": controller.panel.frame.height,
@@ -92,14 +127,25 @@ enum PanelPerformance {
             "scroll": scrolling, "finalFootprintBytes": try footprint(),
             "method": "Monotonic wall ms, nearest-rank percentiles. AppKit displayIfNeeded + CA flush measure client submission only. No scanout, FPS, hardware input or network timing.",
         ]
-        let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: output, options: .atomic)
+        func writeReport() throws {
+            let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: output, options: .atomic)
+        }
+        do {
+            let (scroll, _) = try document(controller.pane.transcript)
+            report["displayLink"] = try await pacedTrials(controller, scroll: scroll, screen: screen)
+        } catch {
+            report["displayLink"] = ["error": error.localizedDescription]
+            try writeReport()
+            throw error
+        }
+        try writeReport()
     }
 
     private static func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
     private static func ms(_ start: UInt64) -> Double { Double(now() - start) / 1e6 }
 
-    private static func summary(_ values: [Double]) -> [String: Any] {
+    static func summary(_ values: [Double]) -> [String: Any] {
         let sorted = values.sorted()
         func percentile(_ p: Double) -> Double { sorted[Int(ceil(p * Double(sorted.count))) - 1] }
         return [
