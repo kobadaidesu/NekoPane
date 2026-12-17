@@ -11,7 +11,7 @@ home = Path(os.environ["CODEX_HOME"])
 mode = (home.parent / "mode").read_text()
 if mode == "echo":
     assert sys.argv[1:3] == ["app-server", "--stdio"]
-    assert Path.home() == home and Path.cwd().samefile(home / "empty")
+    assert Path.home() != home and Path.cwd().samefile(home / "empty")
     assert "OPENAI_API_KEY" not in os.environ and "CODEX_API_KEY" not in os.environ
     os.execv("/bin/cat", ["cat"])
 if mode == "exit":

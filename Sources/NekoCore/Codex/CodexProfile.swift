@@ -61,7 +61,9 @@ struct CodexProfile: Sendable {
 
     func environment(for executable: URL) -> [String: String] {
         let path = executable.deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-        return ["CODEX_HOME": home.path, "HOME": home.path, "PATH": path, "LANG": "en_US.UTF-8"]
+        // Keychain resolves the login keychain under HOME. Codex scopes its own items by CODEX_HOME.
+        return ["CODEX_HOME": home.path, "HOME": FileManager.default.homeDirectoryForCurrentUser.path,
+                "PATH": path, "LANG": "en_US.UTF-8"]
     }
 
     static func validate(_ config: RPCObject) throws {
