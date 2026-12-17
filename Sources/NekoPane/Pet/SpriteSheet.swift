@@ -13,9 +13,12 @@ struct SpriteSheet: Sendable {
 
         var errorDescription: String? {
             switch self {
-            case .invalidPNG: "Choose a local, single-image PNG file up to 8 MiB."
+            case .invalidPNG:
+                localized("Choose a local, single-image PNG file up to 8 MiB.",
+                          "この Mac に保存した 8 MiB 以下の静止画 PNG を選んでください。")
             case .invalidGrid:
-                "Use 7 rows and 1 to 8 columns of 16:9 frames, 64 to 512 pixels wide. Limit the sheet to 4,194,304 pixels."
+                localized("Use 7 rows and 1 to 8 columns of 16:9 frames, 64 to 512 pixels wide. Limit the sheet to 4,194,304 pixels.",
+                          "幅 64〜512 ピクセルの 16:9 のコマを 7 行・1〜8 列に並べ、全体を 4,194,304 画素以下にしてください。")
             }
         }
     }
