@@ -63,7 +63,11 @@ struct PetViewTests {
         CGImageDestinationAddImage(destination, image, nil)
         try #require(CGImageDestinationFinalize(destination))
 
-        try await pet.setSpriteSheet(url)
+        let saved = url.deletingPathExtension().appendingPathExtension("copy.png")
+        defer { try? FileManager.default.removeItem(at: saved) }
+        try await pet.setSpriteSheet(url, persistingTo: saved)
+        let original = try Data(contentsOf: url)
+        #expect(try Data(contentsOf: saved) == original)
         pet.display(.idle, animated: false)
         let firstRow = try pixels(of: pet)
         #expect(firstRow[0] > firstRow[2])
@@ -71,15 +75,33 @@ struct PetViewTests {
         let lastRow = try pixels(of: pet)
         #expect(lastRow[2] > lastRow[0])
 
+        source.setFillColor(CGColor(red: 0, green: 1, blue: 0, alpha: 1))
+        source.fill(CGRect(x: 0, y: 0, width: 64, height: 252))
+        let replacement = try #require(source.makeImage())
+        let next = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(next, replacement, nil)
+        try #require(CGImageDestinationFinalize(next))
+        let replacementBytes = try Data(contentsOf: url)
+        try #require(replacementBytes != original)
+        let cancelled = Task { @MainActor in
+            try await pet.setSpriteSheet(url, persistingTo: saved)
+        }
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        #expect(try Data(contentsOf: saved) == original)
         try Data("not an image".utf8).write(to: url, options: .atomic)
         do {
-            try await pet.setSpriteSheet(url)
+            try await pet.setSpriteSheet(url, persistingTo: saved)
             Issue.record("Accepted a text file as a sprite sheet")
         } catch SpriteSheet.Failure.invalidPNG {
             let afterFailure = try pixels(of: pet)
             #expect(afterFailure == lastRow)
         }
+        #expect(try Data(contentsOf: saved) == original)
+        pet.unload()
+        #expect(!pet.hasCustomSheet)
         try await pet.setSpriteSheet(nil)
+        pet.display(.error, animated: false)
         let restored = try pixels(of: pet)
         #expect(restored[3] == 0)
         #expect(restored.contains(255))

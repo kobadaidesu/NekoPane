@@ -6,9 +6,10 @@ final class PetHost {
     private let defaults: UserDefaults
     private let sheetURL: URL
     private let pet = PetView(frame: .zero)
+    private var restoration: Task<Void, Never>?
     private let window = NSPanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-    private(set) var custom = false
+    var custom: Bool { defaults.bool(forKey: "customPet") }
 
     init(defaults: UserDefaults, directory: URL) {
         self.defaults = defaults
@@ -27,7 +28,15 @@ final class PetHost {
 
     var enabled: Bool {
         get { defaults.object(forKey: "pet") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "pet") }
+        set {
+            guard enabled != newValue else { return }
+            defaults.set(newValue, forKey: "pet")
+            if !newValue {
+                restoration?.cancel()
+                restoration = nil
+                pet.unload()
+            } else if custom, !pet.hasCustomSheet { restore() }
+        }
     }
 
     var onDesktop: Bool {
@@ -45,25 +54,22 @@ final class PetHost {
 
     var heightAbovePanel: CGFloat { enabled ? width / 2 : 0 }
 
-    func restore() async throws {
-        guard defaults.bool(forKey: "customPet") else { return }
-        try await pet.setSpriteSheet(sheetURL)
-        custom = true
+    func restore() {
+        guard enabled, custom else { return }
+        restoration?.cancel()
+        restoration = Task { [weak self] in
+            guard let self, enabled, custom, !Task.isCancelled else { return }
+            do { try await pet.setSpriteSheet(sheetURL) }
+            catch is CancellationError { return }
+            catch { if !Task.isCancelled { defaults.set(false, forKey: "customPet") } }
+        }
     }
 
     func importSheet(_ url: URL?) async throws {
-        if let url {
-            let destination = sheetURL
-            try await Task.detached(priority: .userInitiated) {
-                let sheet = try SpriteSheet(url: url)
-                try sheet.png.write(to: destination, options: .atomic)
-            }.value
-            try await pet.setSpriteSheet(destination)
-        } else {
-            try await pet.setSpriteSheet(nil)
-        }
-        custom = url != nil
-        defaults.set(custom, forKey: "customPet")
+        restoration?.cancel()
+        restoration = nil
+        try await pet.setSpriteSheet(url, persistingTo: sheetURL)
+        defaults.set(url != nil, forKey: "customPet")
         enabled = true
     }
 
@@ -85,7 +91,7 @@ final class PetHost {
             if !window.isVisible { window.orderFront(nil) }
             return
         }
-        window.parent?.removeChildWindow(window)
+        if !enabled || onDesktop { window.parent?.removeChildWindow(window) }
         if enabled, onDesktop, let screen = panel.screen ?? NSScreen.main {
             let bounds = screen.visibleFrame
             let w = width

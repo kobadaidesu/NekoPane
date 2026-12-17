@@ -63,6 +63,7 @@ final class PaneView: NSView {
     }
 
     func showNotice(_ text: String = "", button: String = "") {
+        if text.isEmpty, notice.stringValue.isEmpty { return }
         notice.stringValue = text
         noticeAction.title = button
         noticeAction.sizeToFit()
@@ -75,6 +76,7 @@ final class PaneView: NSView {
     }
 
     func attachment(_ text: String?) {
+        if text == nil, !hasSelection { return }
         hasSelection = text != nil
         selectionText.string = text ?? ""
         selectionText.scrollToBeginningOfDocument(nil)
@@ -128,6 +130,10 @@ final class PaneView: NSView {
 
     private var toolHeight: CGFloat { showsStatus ? 34 : 0 }
     private var selectionHeight: CGFloat { hasSelection ? 86 : 0 }
+
+    func minimumHeight(width: CGFloat) -> CGFloat {
+        footerHeight(width: width) + (hasTranscript ? 53 : 0)
+    }
 
     func preferredHeight(width: CGFloat, limit: CGFloat) -> CGFloat {
         if showingPalette { return min(limit, 304) }

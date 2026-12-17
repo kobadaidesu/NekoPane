@@ -30,6 +30,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var placement: PanelPlacement?
     private var shownSessionID: UUID?
     private var renderedSessionID: UUID?
+    private var displayedPhase: ChatSession.Phase?
     private var pendingText = ""
     private var redraw: Task<Void, Never>?
     private var copied: Task<Void, Never>?
@@ -170,10 +171,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     func open(_ next: ChatSession, screen: NSScreen?) {
         opening = false
         if let screen { place(on: screen) }
-        show(next)
+        show(next, orderingFront: true)
         panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(pane.composer.editor)
-        refresh()
+        if panel.firstResponder !== pane.composer.editor { panel.makeFirstResponder(pane.composer.editor) }
         didChange?()
         signposter.emitEvent("KeyPanel")
     }
@@ -221,10 +221,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         } catch { storageWarning() }
     }
 
-    func show(_ next: ChatSession) {
+    func show(_ next: ChatSession, orderingFront: Bool = false) {
         invalidatePendingText()
         clearNotice()
         if pane.showingPalette { pane.palette.close() }
+        let sameChat = shownSessionID == next.id
         shownSessionID = next.id
         if renderedSessionID != next.id {
             pane.transcript.reset()
@@ -235,7 +236,10 @@ final class PanelController: NSObject, NSWindowDelegate {
             }
             renderedSessionID = next.id
         }
-        pane.composer.load(next.draft)
+        let editor = pane.composer.editor
+        if !sameChat || (!editor.hasMarkedText() && editor.string != next.draft) {
+            pane.composer.load(next.draft)
+        }
         pane.attachment(next.selection)
         next.didUpdate = { [weak self, weak next] update in
             guard let self, let next else { return }
@@ -248,9 +252,11 @@ final class PanelController: NSObject, NSWindowDelegate {
                    localized("Settings", "設定")) { [weak self] in self?.perform(.settings) }
         }
         library.trim(via: provider)
-        refresh()
+        pane.state(for: next, pinned: pinned, visible: orderingFront || visible)
+        displayedPhase = next.phase
+        if !orderingFront { didChange?() }
         resize()
-        panel.makeFirstResponder(pane.composer.editor)
+        if panel.firstResponder !== editor { panel.makeFirstResponder(editor) }
     }
 
     private func submit(_ question: Question) {
@@ -266,7 +272,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func handle(_ update: ChatSession.Update, from source: ChatSession) {
         guard visible, session === source, source.id == shownSessionID else {
             if source.id == renderedSessionID { renderedSessionID = nil }
-            if case .finished = update { didChange?() }
+            if case .finished = update {
+                library.trim(via: provider)
+                didChange?()
+            }
             return
         }
         switch update {
@@ -278,9 +287,12 @@ final class PanelController: NSObject, NSWindowDelegate {
             resize(animated: true)
         case .delta(let chunk):
             pendingText.append(chunk)
-            if redraw == nil {
+            if displayedPhase != .streaming {
+                flushText()
+            } else if redraw == nil {
+                let hz = min(120, max(30, panel.screen?.maximumFramesPerSecond ?? 60))
                 redraw = Task { [weak self] in
-                    do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                    do { try await Task.sleep(for: .nanoseconds(1_000_000_000 / hz)) } catch { return }
                     self?.flushText()
                 }
             }
@@ -317,12 +329,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         let chunk = pendingText
         cancelRedraw()
         pane.transcript.append(chunk)
-        refresh()
+        if session?.phase == .streaming, displayedPhase != .streaming { refresh() }
         resize()
     }
 
     private func refresh() {
         guard let session else { return }
+        displayedPhase = session.phase
         pane.state(for: session, pinned: pinned, visible: visible)
         didChange?()
     }
@@ -357,8 +370,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
     }
 
+    private func screenKey(_ screen: NSScreen) -> String {
+        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        return number?.stringValue ?? NSStringFromRect(screen.frame)
+    }
+
     private func place(on screen: NSScreen) {
-        let frame = savedFrames[screen.localizedName]
+        let frame = savedFrames[screenKey(screen)]
         let defaultWidth = defaults.double(forKey: "panelWidth")
         let width = frame?.width ?? (defaultWidth > 0 ? max(390, defaultWidth) : 652)
         placement = PanelPlacement(screen: screen.visibleFrame, width: width, prior: frame, petHeight: petHeight)
@@ -366,9 +384,13 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func resize(animated: Bool = false) {
         guard let placement, !panel.inLiveResize else { return }
-        let preferred = pane.preferredHeight(width: placement.width, limit: placement.heightLimit)
-        let manual = (session?.exchanges.isEmpty == false && !pane.showingPalette) ? manualHeight : nil
-        let target = placement.rect(height: min(placement.heightLimit, manual ?? preferred))
+        let height: CGFloat
+        if let manualHeight, session?.exchanges.isEmpty == false, !pane.showingPalette {
+            height = max(manualHeight, pane.minimumHeight(width: placement.width))
+        } else {
+            height = pane.preferredHeight(width: placement.width, limit: placement.heightLimit)
+        }
+        let target = placement.rect(height: min(placement.heightLimit, height))
         guard panel.frame != target else { return }
         positioning = true
         defer { positioning = false }
@@ -393,7 +415,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         guard let screen = panel.screen, visible else { return }
         frameChanged?()
         if !positioning, NSEvent.pressedMouseButtons & 1 == 1, !panel.inLiveResize {
-            savedFrames[screen.localizedName] = panel.frame
+            savedFrames[screenKey(screen)] = panel.frame
             place(on: screen)
         }
     }
@@ -402,7 +424,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func windowDidEndLiveResize(_ notification: Notification) {
         guard let screen = panel.screen else { return }
-        savedFrames[screen.localizedName] = panel.frame
+        savedFrames[screenKey(screen)] = panel.frame
         defaults.set(panel.frame.width, forKey: "panelWidth")
         if session?.exchanges.isEmpty == false { manualHeight = max(220, panel.frame.height) }
         place(on: screen)
