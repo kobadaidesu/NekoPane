@@ -140,8 +140,15 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         defer { changingLayout = false }
         super.layout()
         needsDisplay = true
-        guard follow, bounds.height > 0, let count = text.textStorage?.length, count > 0 else { return }
-        text.scrollRangeToVisible(NSRange(location: count, length: 0))
+        guard follow, bounds.height > 0, let storage = text.textStorage, storage.length > 0 else { return }
+        // Reaching the last viewport can replace TextKit's estimated height with a taller one.
+        for _ in 0..<2 {
+            text.layoutSubtreeIfNeeded()
+            let y = max(0, text.bounds.maxY - scroll.contentSize.height)
+            guard abs(y - scroll.contentView.bounds.minY) > 0.5 else { break }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
     }
 
     @objc private func scrolled() {
