@@ -42,6 +42,10 @@ swiftc -O -swift-version 6 Benchmarks/IdleUsage.swift -o .build/IdleUsage
     --runs 11 --settle 8 --seconds 20 > .build/idle-usage.json
 ```
 
-The [workflow](../.github/workflows/idle.yml) checks each mode once before the longer run. The sampler rotates the order of the menu, hidden answer and combined modes. Omit `--codex` for just the first two. Each trial verifies the UI process start time and child identity at both snapshots. CPU combines user and system time over the actual interval. Footprint records readiness, interval start and interval end.
+The [workflow](../.github/workflows/idle.yml) checks each mode once before the longer run. The sampler rotates the order of the menu, hidden answer and combined modes. Omit `--codex` for just the first two. Each trial verifies the process IDs and start times at both snapshots. The combined mode requires one direct child with no descendants at either boundary.
 
-The sample measures the UI process alone even when the CLI is running. The platform-idle wake count overlaps the interrupt wake count. A missing `energy_nj` or a null summary means the sampler could not obtain a usable change in task energy. These counters cannot establish a Mac’s total power use. [Results and limitations](../docs/Benchmarks.md) include the separate process-tree study.
+- Unprefixed counters describe the UI. The UI footprint includes a reading at readiness. CPU combines user and system time over each process’s measured interval.
+- `codex_` counters belong to the idle, signed-out server. The sampler reads the UI and then the server. `max_snapshot_gap_ms` records the larger of the two gaps between those reads.
+- `pair_` values sum CPU percentages and physical footprints within a trial. The sampler computes percentiles after summing. The two-process footprint is a sum of Darwin accounting values. Use the separate `ps` study for RSS.
+
+The platform-idle wake count can overlap the interrupt wake count. A missing `energy_nj` or a null summary means the sampler could not obtain a usable change in task energy. These counters cannot establish a Mac’s total power use. See the [results and limitations](../docs/Benchmarks.md).
