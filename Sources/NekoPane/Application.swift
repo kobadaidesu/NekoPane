@@ -28,7 +28,7 @@ public enum NekoPaneApplication {
 final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let arguments: [String]
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var settings: SettingsWindow?
+    private(set) var settings: SettingsWindow?
     private var idleShutdown: Task<Void, Never>?
     private var quitting = false
     private var library: ChatLibrary!
@@ -45,7 +45,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, let window = self.loadedPanel?.panel else { return }
             self.pet.position(on: window)
         }
-        panel.showSettings = { [weak self] in self?.preferences() }
+        panel.showSettings = { [weak self] tab in self?.preferences(tab: tab) }
         panel.signIn = { [weak self] in self?.preferences(tab: .account, login: true) }
         panel.didChange = { [weak self] in self?.panelChanged() }
         if pet.onDesktop { pet.update(panel: panel.panel, state: .idle) }
@@ -73,6 +73,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             diagnostics = true
             directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             defaults = UserDefaults(suiteName: "NekoPane.Tests." + directory.lastPathComponent)!
+            if arguments.first == "--screenshots" { defaults.set("", forKey: "codexPath") }
         }
         #endif
         guard let directory else { fatalLaunch(); return }

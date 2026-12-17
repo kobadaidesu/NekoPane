@@ -10,7 +10,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     let shortcuts: Shortcuts
     let library: ChatLibrary
     var provider: any AnswerProvider
-    var showSettings: (() -> Void)?
+    var showSettings: ((PreferencesTab) -> Void)?
     var signIn: (() -> Void)?
     var didChange: (() -> Void)?
     var frameChanged: (() -> Void)?
@@ -107,8 +107,15 @@ final class PanelController: NSObject, NSWindowDelegate {
         case .palette:
             if pane.showingPalette { dismissPalette() } else { showCommands() }
         case .settings:
+            let tab: PreferencesTab
+            switch visible ? session?.phase : nil {
+            case .failed(.unavailable), .failed(.protocolError), .failed(.authentication):
+                tab = .account
+            default:
+                tab = shortcuts.conflicts.isEmpty ? .general : .shortcuts
+            }
             hide(restore: false)
-            showSettings?()
+            showSettings?(tab)
         case .stop: session?.stop()
         case .pageUp: pane.transcript.movePage(up: true)
         case .pageDown: pane.transcript.movePage(up: false)
