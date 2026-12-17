@@ -4,7 +4,16 @@ cd "$(dirname "$0")/.."
 
 mkdir -p dist
 work=$(mktemp -d "$PWD/dist/.build.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+cleanup() {
+    if [[ -d "$work/previous.app" && ! -e dist/NekoPane.app ]]; then
+        if ! mv "$work/previous.app" dist/NekoPane.app; then
+            echo "Previous app retained in $work/previous.app" >&2
+            return 1
+        fi
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
 app="$work/NekoPane.app"
 exe="$app/Contents/MacOS/NekoPane"
 resources="$app/Contents/Resources"

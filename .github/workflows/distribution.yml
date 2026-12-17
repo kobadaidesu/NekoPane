@@ -30,7 +30,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and verify the ad hoc universal archives
-        run: scripts/dmg.sh
+        run: |
+          scripts/dmg.sh
+          exe=dist/NekoPane.app/Contents/MacOS/NekoPane
+          if LC_ALL=C grep -aqE -- '--screenshots|--measure-idle|--panel-performance|--editor-probe' "$exe"; then
+            echo "Diagnostic commands found in the distributable app." >&2
+            exit 1
+          fi
       - name: Launch and quit the packaged app
         run: |
           swift -swift-version 6 scripts/smoke.swift
