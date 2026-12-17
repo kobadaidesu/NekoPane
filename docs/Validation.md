@@ -2,6 +2,12 @@
 
 The release question is whether someone can ask about selected Go code and get back to the same editing position. [The macOS run](https://github.com/kobadaidesu/NekoPane/actions/runs/50043311682) used VS Code 1.151.0 in Restricted Mode, Apple’s window server and Codex CLI 0.178.0. A temporary relay simulated the account, and a local provider supplied the model text. No ChatGPT subscription participated.
 
+## Sign-in storage in 0.1.1
+
+Version 0.1.0 assigned the app's private directory to both `HOME` and `CODEX_HOME`. The browser could complete sign-in while Codex failed to save the result. Version 0.1.1 restores the login home for Keychain and retains the private Codex profile.
+
+The [storage comparison](https://github.com/kobadaidesu/NekoPane/actions/runs/50085096912) ran on macOS 26.7.3 and Intel macOS 15.8.3. With the isolated `HOME`, both hosts reported no default keychain. A noninteractive Security framework write returned `-25308` and Codex CLI 0.178.0 returned RPC error `-32603` on save. With the login home, both wrote and removed a disposable item. Codex saved a synthetic value, recognized its account type after restart, logged out and reported an empty account after another restart. No `auth.json` appeared. The [comparison code](https://github.com/kobadaidesu/NekoPane/tree/422d6fc9eaec4548781e4b1829d66233d3ddcde9/scripts/compare_storage.py) used the local API key storage path with a dummy string and loopback endpoints. Browser OAuth still needs a person.
+
 ## Development build 0.1.0
 
 The [native test run](https://github.com/kobadaidesu/NekoPane/actions/runs/50062162613) for the [packaged revision](Release.md#check-the-distribution-files) completed **102 Swift tests** on macOS 26. The first pass completed 100 and deferred two. Each deferred test then passed separately using the real CLI with a loopback provider. The Python protocol probe verified a completed turn and an interrupted follow-up. All four storage and failure tests passed.
