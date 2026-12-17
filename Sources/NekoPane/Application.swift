@@ -109,12 +109,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updateStatus()
         panelChanged()
-        if defaults.bool(forKey: "customPet") {
-            Task {
-                do { try await pet.restore() }
-                catch { defaults.set(false, forKey: "customPet") }
-            }
-        }
+        pet.restore()
         #if NEKOPANE_DIAGNOSTICS
         if diagnostics {
             Task { await DiagnosticRun.start(self, arguments: arguments) }

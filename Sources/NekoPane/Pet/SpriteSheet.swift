@@ -5,7 +5,6 @@ import NekoCore
 import UniformTypeIdentifiers
 
 struct SpriteSheet: Sendable {
-    let png: Data
     let image: CGImage
     let layout: PetSheetLayout
 
@@ -21,7 +20,7 @@ struct SpriteSheet: Sendable {
         }
     }
 
-    init(url: URL) throws {
+    init(url: URL, persistingTo destination: URL? = nil) throws {
         let limit = 8 * 1_024 * 1_024
         guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost" else { throw Failure.invalidPNG }
         let file = try url.resourceValues(forKeys: [
@@ -45,7 +44,7 @@ struct SpriteSheet: Sendable {
         let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
               image.width == width, image.height == height else { throw Failure.invalidPNG }
-        self.png = data
+        if let destination { try data.write(to: destination, options: .atomic) }
         self.image = image
         self.layout = layout
     }

@@ -63,7 +63,11 @@ struct PetViewTests {
         CGImageDestinationAddImage(destination, image, nil)
         try #require(CGImageDestinationFinalize(destination))
 
-        try await pet.setSpriteSheet(url)
+        let saved = url.deletingPathExtension().appendingPathExtension("copy.png")
+        defer { try? FileManager.default.removeItem(at: saved) }
+        try await pet.setSpriteSheet(url, persistingTo: saved)
+        let original = try Data(contentsOf: url)
+        #expect(try Data(contentsOf: saved) == original)
         pet.display(.idle, animated: false)
         let firstRow = try pixels(of: pet)
         #expect(firstRow[0] > firstRow[2])
@@ -73,13 +77,17 @@ struct PetViewTests {
 
         try Data("not an image".utf8).write(to: url, options: .atomic)
         do {
-            try await pet.setSpriteSheet(url)
+            try await pet.setSpriteSheet(url, persistingTo: saved)
             Issue.record("Accepted a text file as a sprite sheet")
         } catch SpriteSheet.Failure.invalidPNG {
             let afterFailure = try pixels(of: pet)
             #expect(afterFailure == lastRow)
         }
+        #expect(try Data(contentsOf: saved) == original)
+        pet.unload()
+        #expect(!pet.hasCustomSheet)
         try await pet.setSpriteSheet(nil)
+        pet.display(.error, animated: false)
         let restored = try pixels(of: pet)
         #expect(restored[3] == 0)
         #expect(restored.contains(255))

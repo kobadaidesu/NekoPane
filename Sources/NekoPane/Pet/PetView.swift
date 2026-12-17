@@ -8,6 +8,8 @@ final class PetView: NSView {
     private var animate = false
     private var spriteSheet: SpriteSheet?
     private var importID = UUID()
+    private var artwork: (pose: PetState, size: CGSize, layers: [CGImage?])?
+    var hasCustomSheet: Bool { spriteSheet != nil }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -34,16 +36,26 @@ final class PetView: NSView {
         removeArtwork()
     }
 
-    func setSpriteSheet(_ url: URL?) async throws {
+    func unload() {
+        importID = UUID()
+        stop()
+        spriteSheet = nil
+        artwork = nil
+    }
+
+    func setSpriteSheet(_ url: URL?, persistingTo destination: URL? = nil) async throws {
         let currentID = UUID()
         importID = currentID
         var sheet: SpriteSheet?
         if let url {
-            sheet = try await Task.detached(priority: .userInitiated) { try SpriteSheet(url: url) }.value
+            sheet = try await Task.detached(priority: .userInitiated) {
+                try SpriteSheet(url: url, persistingTo: destination)
+            }.value
         }
         try Task.checkCancellation()
         guard importID == currentID else { throw CancellationError() }
         spriteSheet = sheet
+        artwork = nil
         render()
     }
 
@@ -96,14 +108,21 @@ final class PetView: NSView {
 
         let scale = window?.backingScaleFactor ?? 2
         let pixels = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        for piece in Calico.Piece.allCases {
+        if artwork?.pose != state || artwork?.size != pixels {
+            let layers = Calico.Piece.allCases.map { piece in
+                Self.bitmap(pixels: pixels, canvas: CGSize(width: 128, height: 72)) { context in
+                    Calico(context: context, state: state).draw(piece)
+                }
+            }
+            artwork = (state, pixels, layers)
+        }
+        guard let artwork else { return }
+        for (piece, bitmap) in zip(Calico.Piece.allCases, artwork.layers) {
             let part = CALayer()
             part.anchorPoint = CGPoint(x: piece.pivot.x / 128, y: 1 - piece.pivot.y / 72)
             part.frame = bounds
             part.contentsScale = scale
-            part.contents = Self.bitmap(pixels: pixels, canvas: CGSize(width: 128, height: 72)) { context in
-                Calico(context: context, state: state).draw(piece)
-            }
+            part.contents = bitmap
             layer.addSublayer(part)
             if motion { addGesture(to: part, piece: piece, state: state) }
         }
