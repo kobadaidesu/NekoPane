@@ -136,6 +136,17 @@ enum EditorProbe {
             "inputHeightPt": Double(collapsed), "answerHeightPt": Double(answered)
         ]
         try JSONSerialization.data(withJSONObject: report).write(to: output, options: .atomic)
+        if canPost {
+            try await wait("Missing final selection snapshot") { snapshot("reopened") }
+            for down in [true, false] {
+                guard editorIsFrontmost(), CGPreflightPostEventAccess(),
+                      let arrow = CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down) else {
+                    throw Failure("Could not verify keyboard delivery")
+                }
+                arrow.flags = []
+                arrow.postToPid(pid)
+            }
+        }
     }
 }
 #endif

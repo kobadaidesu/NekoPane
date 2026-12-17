@@ -52,6 +52,8 @@ def vscode(root, download):
 def exercise(root, code, diagnostic):
     for folder in ["sample", "profile/User", "extensions", "home"]:
         (root / folder).mkdir(parents=True)
+    file = root / "sample/main.go"
+    file.write_bytes((EXTENSION / "main.go").read_bytes())
     settings = {
         "security.workspace.trust.startupPrompt": "never", "telemetry.telemetryLevel": "off",
         "workbench.startupEditor": "none", "extensions.ignoreRecommendations": True,
@@ -66,9 +68,10 @@ def exercise(root, code, diagnostic):
     args = [
         code, "--new-window", "--skip-welcome", "--skip-release-notes", "--disable-updates",
         "--disable-crash-reporter", "--disable-telemetry", "--force-disable-user-env",
+        "--use-inmemory-secretstorage", "--disable-gpu",
         "--user-data-dir", root / "profile", "--extensions-dir", root / "extensions",
         f"--extensionDevelopmentPath={EXTENSION}", f"--extensionTestsPath={EXTENSION / 'test.js'}",
-        root / "sample",
+        root / "sample", file,
     ]
     def report_failure():
         stage = root / "stage"
@@ -105,6 +108,9 @@ def exercise(root, code, diagnostic):
               for name in ["before", "after", "reopened", "panel"]}
     if not report["before"] == report["after"] == report["reopened"]:
         raise RuntimeError("The editor state changed")
+    report["leftArrowReachedGoEditor"] = (root / "caret").exists() if report["panel"]["hotKeyEvents"] else None
+    if report["leftArrowReachedGoEditor"] is False:
+        raise RuntimeError("Input focus did not return to the Go editor")
     return report
 
 

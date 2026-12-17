@@ -3,12 +3,7 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const vscode = require("vscode");
 
-const source = [
-    'package main', '', 'import "fmt"', '', 'func main() {',
-    '    defer fmt.Println("A")',
-    '    defer fmt.Println("B")',
-    '    fmt.Println("C")', '}', ''
-].join("\n");
+const source = fs.readFileSync(path.join(__dirname, "main.go"), "utf8");
 
 async function waitFor(reason, ready) {
     const deadline = Date.now() + 30000;
@@ -30,12 +25,15 @@ exports.run = async function () {
     }
 
     const file = path.join(sample, "main.go");
-    fs.writeFileSync(file, source, { flag: "wx" });
-    stage("opening Go file");
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-    const range = new vscode.Range(5, 4, 5, 9);
-    stage("showing Go editor");
-    const editor = await vscode.window.showTextDocument(doc, { selection: range, preview: false });
+    stage("waiting for Go editor");
+    await waitFor("VS Code did not launch with main.go", () => {
+        const uri = vscode.window.activeTextEditor?.document.uri;
+        return uri?.scheme === "file" && fs.realpathSync(uri.fsPath) === file;
+    });
+    const editor = vscode.window.activeTextEditor;
+    const doc = editor.document;
+    const range = new vscode.Selection(5, 4, 5, 9);
+    editor.selection = range;
 
     async function snapshot(stageName) {
         stage("checking focus " + stageName);
@@ -68,4 +66,12 @@ exports.run = async function () {
     stage("waiting for reopen");
     await waitFor("Chat did not reopen", () => fs.existsSync(path.join(root, "panel.json")));
     await snapshot("reopened");
+    const panel = JSON.parse(fs.readFileSync(path.join(root, "panel.json"), "utf8"));
+    if (panel.hotKeyEvents === 2) {
+        stage("checking keyboard delivery to editor");
+        await waitFor("Left Arrow did not collapse the selection", () =>
+            vscode.window.activeTextEditor === editor && editor.selection.isEmpty &&
+            editor.selection.active.isEqual(range.start) && doc.getText() === source);
+        fs.writeFileSync(path.join(root, "caret"), "ok", { flag: "wx" });
+    }
 };
