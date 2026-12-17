@@ -68,6 +68,8 @@ struct PanelTests {
         try key(36, "\r", panel)
         try #require(chat.busy)
         await provider.waitForFirst()
+        controller.show(chat)
+        #expect(view.transcript.displayedText.contains("First"))
         try key(53, "\u{1b}", panel)
         #expect(!panel.isVisible)
         #expect(chat.busy)

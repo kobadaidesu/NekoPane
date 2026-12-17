@@ -1,6 +1,7 @@
 import AppKit
 import NekoCore
 import OSLog
+import QuartzCore
 
 @MainActor
 final class PanelController: NSObject, NSWindowDelegate {
@@ -182,8 +183,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         opening = false
         guard visible else { return }
         if pane.showingPalette { pane.palette.close(); pane.updateVisibility() }
-        if !pendingText.isEmpty { renderedSessionID = nil }
-        cancelRedraw()
+        invalidatePendingText()
         pane.pause()
         panel.orderOut(nil)
         if restore, let previous, !previous.isTerminated,
@@ -222,7 +222,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func show(_ next: ChatSession) {
-        cancelRedraw()
+        invalidatePendingText()
         clearNotice()
         if pane.showingPalette { pane.palette.close() }
         shownSessionID = next.id
@@ -301,6 +301,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    private func invalidatePendingText() {
+        if !pendingText.isEmpty { renderedSessionID = nil }
+        cancelRedraw()
+    }
+
     private func cancelRedraw() {
         redraw?.cancel()
         redraw = nil
@@ -354,7 +359,8 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func place(on screen: NSScreen) {
         let frame = savedFrames[screen.localizedName]
-        let width = frame?.width ?? max(390, defaults.double(forKey: "panelWidth") == 0 ? 652 : defaults.double(forKey: "panelWidth"))
+        let defaultWidth = defaults.double(forKey: "panelWidth")
+        let width = frame?.width ?? (defaultWidth > 0 ? max(390, defaultWidth) : 652)
         placement = PanelPlacement(screen: screen.visibleFrame, width: width, prior: frame, petHeight: petHeight)
     }
 
