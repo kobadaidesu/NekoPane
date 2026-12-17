@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def relay(executable, home):
     args = [executable, *sys.argv[1:], "-c", 'model_provider="fixture"', "-c", 'cli_auth_credentials_store="file"']
-    env = {"HOME": home, "CODEX_HOME": home, "LANG": "en_US.UTF-8",
+    env = {"HOME": str(Path(home).parent / "login-home"), "CODEX_HOME": home, "LANG": "en_US.UTF-8",
            "PATH": str(Path(executable).parent) + ":" + os.environ["PATH"]}
     status = Path(home).parent / "codex-status"
     status.write_text("started")
@@ -57,6 +57,10 @@ def relay(executable, home):
 def client_fixture(root, executable, stream=None):
     home = root / "App Support"
     home.mkdir(mode=0o700)
+    other = root / "login-home" / ".codex"
+    other.mkdir(parents=True, mode=0o700)
+    (other / "config.toml").write_text("invalid syntax if the wrong profile loads")
+    (other / "AGENTS.md").write_text("UNRELATED_PROFILE_INSTRUCTION")
     script = root / "codex-fixture"
     script.write_text(f"""#!/usr/bin/env python3
 import sys
@@ -74,12 +78,13 @@ relay({str(Path(executable).absolute())!r}, {str(home)!r})
         yield requests
 
 
-def request_checks(requests, home, app_ids):
+def request_checks(requests, root, app_ids):
     payload = json.dumps(requests, ensure_ascii=False)
     return {
         "streamedWithoutStorage": all(r["stream"] and not r["store"] for r in requests),
         "noTools": not any(r.get("tools") or any(m.get("tools") for m in r["input"]) for r in requests),
-        "noLocalPath": str(home) not in payload,
+        "noLocalPath": str(root) not in payload,
+        "noLoginProfile": "UNRELATED_PROFILE_INSTRUCTION" not in payload,
         "noAppIdentifiers": not any(name.lower() in payload.lower() for name in app_ids),
     }
 
@@ -91,7 +96,7 @@ def messages(request):
 
 def verify(requests, home, marker):
     check(len(requests) == 3, "Expected saved, resumed, and temporary turns")
-    for name, passed in request_checks(requests, home, ("org.example.Editor", "org.example.Browser")).items():
+    for name, passed in request_checks(requests, home.parent, ("org.example.Editor", "org.example.Browser")).items():
         check(passed, f"Codex check failed: {name}")
 
     for file in home.parent.glob("history.sqlite*"):
