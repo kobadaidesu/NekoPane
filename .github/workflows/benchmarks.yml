@@ -6,6 +6,9 @@ on:
       - 'Benchmarks/Interop/**'
       - 'Benchmarks/Markdown.swift'
       - 'Benchmarks/markdown.sh'
+      - 'Benchmarks/History.swift'
+      - 'Benchmarks/history.sh'
+      - 'Sources/NekoCore/HistoryStore.swift'
       - 'scripts/probe_codex.py'
       - '.github/workflows/benchmarks.yml'
   workflow_dispatch:
@@ -39,6 +42,8 @@ jobs:
           .venv/bin/python -m pip install --disable-pip-version-check websockets==16.0
       - name: Compare full and incremental Markdown
         run: Benchmarks/markdown.sh 21
+      - name: Restore one conversation from an app history
+        run: Benchmarks/history.sh
       - name: Compare Swift and Rust JSON decoding
         run: |
           bash Benchmarks/Interop/run.sh
