@@ -135,39 +135,12 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         layoutSubtreeIfNeeded()
     }
 
-    #if NEKOPANE_DIAGNOSTICS
-    var variant = "range"
-    #endif
-
     override func layout() {
         changingLayout = true
         defer { changingLayout = false }
         super.layout()
         needsDisplay = true
         guard follow, bounds.height > 0, let count = text.textStorage?.length, count > 0 else { return }
-        #if NEKOPANE_DIAGNOSTICS
-        switch variant {
-        case "clip", "clipLayout":
-            if variant == "clipLayout" { text.layoutSubtreeIfNeeded() }
-            let y = max(0, text.bounds.maxY - scroll.contentSize.height)
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            return
-        case "end":
-            text.scrollToEndOfDocument(nil)
-            return
-        case "last":
-            let last = (text.string as NSString).rangeOfComposedCharacterSequence(at: count - 1)
-            text.scrollRangeToVisible(last)
-            return
-        case "layoutRange":
-            text.layoutSubtreeIfNeeded()
-        case "ensure":
-            if let manager = text.textLayoutManager { manager.ensureLayout(for: manager.documentRange) }
-        default:
-            break
-        }
-        #endif
         text.scrollRangeToVisible(NSRange(location: count, length: 0))
     }
 

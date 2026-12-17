@@ -44,11 +44,16 @@ jobs:
           panel=$(scripts/diagnostics.sh)
           test -x "$panel"
           echo "PANEL=$panel" >> "$GITHUB_ENV"
-      - name: Compare six ways of following the last line over ten replies
+      - name: Check discarded chats and new leaks over ten more 100,000-character replies
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: |
           set -o pipefail
           python3 Benchmarks/leaks.py "$PANEL" | tee dist/evidence/leaks.json
+      - name: Repeat the leak check with allocation logging
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          set -o pipefail
+          python3 Benchmarks/leaks.py "$PANEL" --stack-logging | tee dist/evidence/leaks-logged.json
       - name: Exercise a Go question and a follow-up
         if: "!cancelled() && steps.build.outcome == 'success'"
         id: demo

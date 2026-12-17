@@ -87,17 +87,16 @@ enum DiagnosticRun {
         case "--measure-after-stream":
             characters = try await PanelPerformance.renderAndHide(app.controller)
         case "--measure-leaks":
-            guard arguments.count == 3 else { throw Failure("Missing control") }
-            app.controller.pane.transcript.variant = arguments[2]
+            guard arguments.count == 2 else { throw Failure("Expected a readiness path") }
             characters = try await PanelPerformance.renderAndHide(app.controller)
             try writeMarker(marker.appendingPathExtension("warm"), characters: characters)
             let next = await Task.detached { FileHandle.standardInput.readData(ofLength: 1) }.value
             guard next == Data([1]) else { throw Failure("Missing allocation baseline") }
             for _ in 0..<10 {
-                weak var previous = app.controller.session
-                guard previous != nil else { throw Failure("Missing previous session") }
+                let retained = { [weak previous = app.controller.session] in previous != nil }
+                guard retained() else { throw Failure("Missing previous session") }
                 characters += try await PanelPerformance.renderAndHide(app.controller)
-                guard previous == nil else { throw Failure("Discarded session is still alive") }
+                guard !retained() else { throw Failure("Discarded session is still alive") }
             }
         default: throw Failure("Unknown measurement")
         }

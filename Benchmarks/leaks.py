@@ -2,7 +2,6 @@
 """macOS leaks over repeated 100k replies. Exit 1 for new leaks, 2 for an invalid scan."""
 
 import argparse
-from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -25,28 +24,13 @@ def run_tool(process, phase, *options):
     if process.poll() is not None:
         raise InvalidScan("Diagnostic app exited before the scan")
     result = subprocess.run(
-        [LEAKS, "-quiet", "-nosources", "-noContent", *options, str(process.pid)],
+        [LEAKS, "-quiet", "-nostacks", "-noContent", *options, str(process.pid)],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         env={**os.environ, "LC_ALL": "C"}, timeout=60,
     )
     if process.poll() is not None or result.returncode not in (0, 1):
         raise InvalidScan(f"Failed to scan the live child during {phase}")
     return result
-
-
-def symbols(raw):
-    frames = re.compile(
-        rb"[-+]\[_?NS(?:Text|Layout|View|Window|Clip|Scroll|Font|Attributed|Paragraph|Concrete|Mutable)"
-        rb"[a-zA-Z0-9_]{0,80} [a-zA-Z_:]{1,120}\]|"
-        rb"\b(?:TranscriptView|PanelController|TranscriptStyle|PaneView|PanelPerformance|TextControl)"
-        rb"\.[a-zA-Z][a-zA-Z0-9_]{0,50}|"
-        rb"\b(?:CFString|CFAttributedString|CTFont|CTLine|CTRun|NSConcrete|objc_|swift_|malloc_)[a-zA-Z_]{1,64}\b"
-    )
-    families = Counter()
-    for trace in re.findall(rb"(?i)Call stack:([^\r\n]+)", raw):
-        tokens = [match.decode("ascii") for match in frames.findall(trace)]
-        families[" ".join(dict.fromkeys(tokens[-12:])) or "unclassified"] += 1
-    return families
 
 
 def scan(process, phase, *options):
@@ -57,14 +41,11 @@ def scan(process, phase, *options):
     pid, count, size = map(int, totals[0])
     if pid != process.pid or result.returncode != int(count > 0) or (count == 0 and size != 0):
         raise InvalidScan(f"Inconsistent {phase} leaks summary")
-    summary = {"leaks": count, "leaked_bytes": size}
-    if options:
-        summary["attribution"] = symbols(result.stdout)
-    return summary
+    return {"leaks": count, "leaked_bytes": size}
 
 
 def ready(process, marker, expected):
-    deadline = time.monotonic() + 150
+    deadline = time.monotonic() + 60
     while not marker.exists():
         if process.poll() is not None or time.monotonic() >= deadline:
             raise InvalidScan("Diagnostic app did not become ready")
@@ -79,14 +60,15 @@ def ready(process, marker, expected):
     time.sleep(2)
 
 
-def trial(app, variant):
+def trial(app, *, stack_logging=False):
     with tempfile.TemporaryDirectory() as folder:
         marker = Path(folder).resolve() / "ready.json"
         graph = marker.with_suffix(".memgraph")
+        env = {**os.environ, "TMPDIR": str(marker.parent)}
+        if stack_logging:
+            env.update(MallocStackLogging="1", MallocStackLoggingDirectory=str(marker.parent))
         process = subprocess.Popen(
-            [app, "--measure-leaks", marker, variant], start_new_session=True,
-            env={**os.environ, "TMPDIR": str(marker.parent), "MallocStackLogging": "1",
-                 "MallocStackLoggingDirectory": str(marker.parent)},
+            [app, "--measure-leaks", marker], start_new_session=True, env=env,
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:
@@ -100,7 +82,7 @@ def trial(app, variant):
                 process.stdin.write(b"\x01")
             ready(process, marker, 1_100_000)
             after = scan(process, "final")
-            added = scan(process, "diff", "-list", f"-diffFrom={graph}")
+            added = scan(process, "diff", f"-diffFrom={graph}")
         finally:
             if not process.stdin.closed:
                 process.stdin.close()
@@ -120,25 +102,19 @@ def trial(app, variant):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="Executable from scripts/diagnostics.sh")
+    parser.add_argument("--stack-logging", action="store_true",
+                        help="Enable malloc stack logging in the disposable child")
     args = parser.parse_args()
     if sys.platform != "darwin" or not os.access(LEAKS, os.X_OK):
         parser.error("Requires macOS with /usr/bin/leaks")
     try:
-        report = {}
-        for variant in ["clip", "clipLayout", "end", "last", "layoutRange", "ensure"]:
-            try:
-                report[variant] = trial(args.app.resolve(strict=True), variant)
-            except InvalidScan as problem:
-                report[variant] = {"failure": str(problem)}
-            print(json.dumps({variant: report[variant]}), file=sys.stderr, flush=True)
+        report = trial(args.app.resolve(strict=True), stack_logging=args.stack_logging)
     except InvalidScan as error:
         parser.error(str(error))
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
         parser.error("Check the diagnostic executable, readiness markers and tool access")
     print(json.dumps(report, indent=2))
-    if any("failure" in value for value in report.values()):
-        return 2
-    return int(any(value["new_since_first"]["leaks"] for value in report.values()))
+    return int(report["new_since_first"]["leaks"] > 0)
 
 
 if __name__ == "__main__":
