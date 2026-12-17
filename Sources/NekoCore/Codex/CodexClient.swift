@@ -1,6 +1,6 @@
 import Foundation
 
-public actor CodexClient {
+public actor CodexClient: AnswerProvider {
     private let executable: URL
     private let profile: CodexProfile
     private let rpcTimeout: Duration

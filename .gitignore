@@ -15,3 +15,5 @@ dist/
 *.key
 *.mobileprovision
 .codex/
+__pycache__/
+*.py[cod]
