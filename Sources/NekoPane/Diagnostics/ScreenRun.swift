@@ -189,11 +189,41 @@ enum ScreenRun {
                   let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                 throw CaptureError("Expected the visible \(name) tab with no CLI process")
             }
+            if tab == .shortcuts { try checkShortcuts(in: view) }
             view.cacheDisplay(in: view.bounds, to: image)
+            guard let graphics = NSGraphicsContext(bitmapImageRep: image) else {
+                throw CaptureError("Missing Settings drawing context")
+            }
+            // AppKit draws the transparent tab bar and shortcut labels over a window material.
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                let context = graphics.cgContext
+                context.setBlendMode(.destinationOver)
+                context.setFillColor(NSColor.windowBackgroundColor.cgColor)
+                context.fill(CGRect(x: 0, y: 0, width: image.pixelsWide, height: image.pixelsHigh))
+                context.flush()
+            }
             guard let png = image.representation(using: .png, properties: [:]),
                   images.insert(png).inserted else { throw CaptureError("Missing or duplicate \(name) tab") }
             try png.write(to: output.appendingPathComponent("settings-\(name).png"), options: .atomic)
         }
+    }
+
+    private static func checkShortcuts(in root: NSView) throws {
+        var pending = [root]
+        while let view = pending.popLast() {
+            guard let pane = view as? ShortcutSettingsView else {
+                pending.append(contentsOf: view.subviews)
+                continue
+            }
+            let controls = pane.subviews.compactMap { $0 as? NSButton }
+            let labels = pane.subviews.compactMap { $0 as? NSTextField }
+            guard controls.count == Command.allCases.count + 1, labels.count == controls.count,
+                  controls.allSatisfy({ !$0.title.isEmpty && $0.isEnabled && pane.visibleRect.contains($0.frame) }),
+                  labels.allSatisfy({ !$0.stringValue.isEmpty && pane.visibleRect.contains($0.frame) })
+            else { throw CaptureError("Incomplete or clipped shortcut controls") }
+            return
+        }
+        throw CaptureError("Missing shortcut editor")
     }
 
     private static func verifyActions(
