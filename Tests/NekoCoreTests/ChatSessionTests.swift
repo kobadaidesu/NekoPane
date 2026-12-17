@@ -156,4 +156,30 @@ struct ChatSessionTests {
         try await reopened.deleteCurrent(via: provider)
         #expect(try await store.items(in: .app("editor")).isEmpty)
     }
+
+    @Test func aNewConversationCannotReopenAnOldThreadAfterCacheEviction() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let library = ChatLibrary(store: try HistoryStore(url: path))
+        let old = library.newChat(in: code)
+        let task = try #require(old.send(Question("Private context"), via: provider))
+        let first = await provider.next()
+        await provider.event(.delta("Old answer"), first)
+        await provider.complete(first)
+        await task.value
+        library.newChat(in: code)
+        for index in 1...7 {
+            await library.open(.saved(.app("other.\(index)")))
+            library.trim(via: provider)
+        }
+        let returned = try #require(await library.open(code))
+        #expect(returned.exchanges.isEmpty)
+        #expect(returned.threadID == nil)
+        let followUp = try #require(returned.send(Question("New topic"), via: provider))
+        let next = await provider.next()
+        let requests = await provider.requests
+        #expect(requests.last?.threadID == nil)
+        await provider.complete(next)
+        await followUp.value
+    }
 }
