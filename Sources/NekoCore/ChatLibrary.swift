@@ -33,7 +33,7 @@ public final class ChatLibrary {
                 guard ticket == revision else { return nil }
                 let item = target.flatMap { identifier in items.first { $0.id == identifier } }
                 if id != nil, item == nil { return nil }
-                if let resolved = item ?? items.first {
+                if let resolved = item ?? (target == nil ? items.first : nil) {
                     if let hit = cached[resolved.id], hit.context == context { return select(hit) }
                     let turns = try await store.exchanges(in: resolved.id, scope: scope)
                     guard ticket == revision else { return nil }
