@@ -1,6 +1,7 @@
 #if NEKOPANE_DIAGNOSTICS
 import AppKit
 import Darwin
+import NekoCore
 import QuartzCore
 
 extension PanelPerformance {
@@ -9,10 +10,12 @@ extension PanelPerformance {
     ) async throws -> [String: Any] {
         let movement = try await pacedScroll(scroll, screen: screen)
         controller.perform(.newChat)
+        let reply = try await pacedReply(controller, scroll: scroll, screen: screen)
+        controller.perform(.newChat)
         controller.hide(restore: false)
         let opening = try await pacedInvokes(controller, screen: screen)
         return [
-            "screenMaximumHz": screen.maximumFramesPerSecond, "scroll": movement, "warm": opening,
+            "screenMaximumHz": screen.maximumFramesPerSecond, "scroll": movement, "warm": opening, "stream": reply,
             "method": "CADisplayLink on the main run loop. No forced drawing or CA flush. "
                 + "Targets predict display opportunities. Window updates are independent notifications. "
                 + "Skipped slots estimate gaps at the prior scheduled rate and can include rate changes. "
@@ -70,6 +73,87 @@ extension PanelPerformance {
             "mainThreadCPUPerIntervalMs": summary(intervalCPU), "scrollAndLayoutCPUms": summary(workCPU),
             "scrollAndLayoutWallMs": summary(work), "estimatedSkippedSlots": skipped,
             "startedPastTarget": lateStart, "preparedPastTarget": lateFinish,
+        ]
+    }
+
+    private struct Stream: AnswerProvider {
+        let chunks: AsyncStream<String>
+
+        func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
+            guard request.temporary else { throw Failure("Expected a disposable stream") }
+            for await chunk in chunks { await emit(.delta(chunk)) }
+        }
+
+        func interrupt(_ id: UUID) async {}
+        func forget(threadID: String) async {}
+    }
+
+    private static func pacedReply(
+        _ controller: PanelController, scroll: NSScrollView, screen: NSScreen
+    ) async throws -> [String: Any] {
+        let rows = (1000..<1240).map { "行 \($0) 返答の確認 🐈\n" }
+        let units = rows[0].utf16.count
+        let (queue, writer) = AsyncStream<String>.makeStream()
+        defer { writer.finish() }
+        guard let session = controller.session, session.exchanges.isEmpty,
+              let text = scroll.documentView as? NSTextView, let storage = text.textStorage,
+              let job = session.send(Question("Stream"), via: Stream(chunks: queue))
+        else { throw Failure("Could not start a display-paced reply") }
+        let question = text.string
+        guard question == "Stream\n", rows.allSatisfy({ $0.utf16.count == units }) else {
+            throw Failure("Unexpected initial transcript or row width")
+        }
+        var sent = [Double](), observed = [Double](), cpu = [Double](), gaps = [Double]()
+        var priorCPU: UInt64?
+        var peakPending = 0
+        var warmed = 0
+        try await FrameDriver().run(on: screen) { _ in
+            guard controller.session === session, controller.panel.isVisible, controller.panel.screen === screen else {
+                throw Failure("Lost the streaming panel")
+            }
+            if warmed < 6 { warmed += 1; return false }
+            let now = CACurrentMediaTime()
+            let current = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            if let priorCPU, let last = sent.last {
+                cpu.append(Double(current - priorCPU) / 1e6)
+                gaps.append((now - last) * 1000)
+            }
+            let length = storage.length - question.utf16.count
+            let received = length / units
+            guard length.isMultiple(of: units), received >= observed.count, received <= sent.count else {
+                throw Failure("Incomplete or duplicated row in the transcript")
+            }
+            for index in observed.count..<received { observed.append((now - sent[index]) * 1000) }
+            if sent.count == rows.count {
+                priorCPU = nil
+                if session.busy { return false }
+                guard observed.count == rows.count else { throw Failure("Panel dropped final rows") }
+                return true
+            }
+            priorCPU = current
+            writer.yield(rows[sent.count])
+            sent.append(now)
+            peakPending = max(peakPending, sent.count - observed.count)
+            if sent.count == rows.count { writer.finish() }
+            return false
+        }
+        await job.value
+        let answer = rows.joined()
+        guard cpu.count == rows.count, session.phase == .ready, session.lastAnswer == answer,
+              text.string == question + answer else { throw Failure("Display-paced answer did not round-trip") }
+        let last = (text.string as NSString).range(of: "1239", options: .backwards)
+        let frame = text.firstRect(forCharacterRange: last, actualRange: nil)
+        let viewport = controller.panel.convertToScreen(text.convert(text.visibleRect, to: nil))
+        guard !frame.isEmpty, viewport.insetBy(dx: -1, dy: -1).contains(frame) else {
+            throw Failure("Streaming failed to follow the last line")
+        }
+        return [
+            "chunks": rows.count, "answerCharacters": answer.count, "peakQueuedRows": peakPending,
+            "firstRowObservedMs": observed[0], "enqueueToStorageObservationMs": summary(observed),
+            "mainThreadCPUPerIntervalMs": summary(cpu), "callbackIntervalMs": summary(gaps),
+            "method": "One fixed-width row per callback through ChatSession and the UI buffer. "
+                + "Storage is inspected at subsequent callbacks. Timing includes the observation interval. "
+                + "No CLI, disk history, network or inference. Last line in view verified separately."
         ]
     }
 
