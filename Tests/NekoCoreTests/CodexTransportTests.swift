@@ -7,36 +7,34 @@ struct CodexFixture {
     var profile: CodexProfile { CodexProfile(home: folder.appendingPathComponent("App Support", isDirectory: true)) }
     var executable: URL { folder.appendingPathComponent("codex test") }
 
-    init(_ source: String) throws {
+    init(_ mode: String) throws {
+        let script = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("scripts/fixtures/app_server.py")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        try Data(source.utf8).write(to: executable)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        try Data(mode.utf8).write(to: folder.appendingPathComponent("mode"))
+        try FileManager.default.createSymbolicLink(at: executable, withDestinationURL: script)
     }
 
     func remove() { try? FileManager.default.removeItem(at: folder) }
 }
 
 @Test func largeWritesRetainOrderAcrossPipeReads() async throws {
-    let fixture = try CodexFixture("""
-        #!/bin/sh
-        test "$1" = app-server && test "$2" = --stdio || exit 1
-        test "$CODEX_HOME" = "$HOME" && test . -ef "$HOME/empty" || exit 2
-        test -z "$OPENAI_API_KEY" && test -z "$CODEX_API_KEY" || exit 3
-        exec /bin/cat
-        """)
+    let fixture = try CodexFixture("echo")
     defer { fixture.remove() }
     let transport = try StdioTransport(executable: fixture.executable, profile: fixture.profile)
-    defer { transport.close() }
     let payload = Data(String(repeating: "こんにちは\n", count: 100_000).utf8)
     transport.write(payload) { Issue.record("Write failed") }
     transport.write(Data("end".utf8)) { Issue.record("Write failed") }
     var received = Data()
     while received.count < payload.count + 3 { received += try await transport.readBatch() }
     #expect(received == payload + Data("end".utf8))
+    transport.close()
+    await transport.waitForExit()
 }
 
 @Test func aClosedPipeDoesNotTerminateTheApp() async throws {
-    let fixture = try CodexFixture("#!/bin/sh\nexit 7\n")
+    let fixture = try CodexFixture("exit")
     defer { fixture.remove() }
     let transport = try StdioTransport(executable: fixture.executable, profile: fixture.profile)
     defer { transport.close() }
@@ -47,7 +45,7 @@ struct CodexFixture {
 }
 
 @Test func anExistingSharedHomeIsRejected() throws {
-    let fixture = try CodexFixture("#!/bin/sh\nexit 7\n")
+    let fixture = try CodexFixture("exit")
     defer { fixture.remove() }
     try FileManager.default.createDirectory(at: fixture.profile.home, withIntermediateDirectories: false)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fixture.profile.home.path)
@@ -76,7 +74,7 @@ struct CodexFixture {
 }
 
 @Test func closingStdinEndsTheChild() async throws {
-    let fixture = try CodexFixture("#!/bin/sh\nexec /bin/cat\n")
+    let fixture = try CodexFixture("echo")
     defer { fixture.remove() }
     let transport = try StdioTransport(executable: fixture.executable, profile: fixture.profile)
     transport.close()

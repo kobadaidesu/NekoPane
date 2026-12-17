@@ -4,7 +4,7 @@ struct JSONLines {
     private var tail = Data()
     private static let limit = 16 * 1024 * 1024
 
-    mutating func consume(_ batch: Data, receive: (RPCObject) throws -> Void) throws {
+    mutating func consume(_ batch: Data, receive: (sending RPCObject) throws -> Void) throws {
         try batch.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             guard let base = bytes.baseAddress else { return }
             var start = 0
