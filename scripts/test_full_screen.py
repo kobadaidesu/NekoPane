@@ -38,15 +38,23 @@ def run(panel, output):
                         print(line.replace(str(root), "<fixture>")[:500])
             raise RuntimeError("Missing full-screen result")
         result = json.loads(report.read_text())
-        evidence = result["panel"]
-        if not (result["documentFullScreenDuringPanel"] and result["focusRestored"]
-                and result["documentUnchanged"] and result["selectionBefore"] == result["selectionAfter"] == [13, 5]
-                and all(evidence[key] for key in ["isKey", "visible", "isOnActiveSpace"])):
-            raise RuntimeError("Incomplete full-screen evidence")
-        if (evidence.get("accessibilitySelection") not in ("matched", "denied")
-                or evidence.get("pasteboardUnchanged") is not True):
-            raise RuntimeError("Incomplete selection evidence")
-        output.write_bytes(report.read_bytes())
+        panel = result["panel"]
+        display = panel["screen"]
+        access = panel["accessibilitySelection"]
+        if type(display) is not int or display < 0 or access not in ("matched", "denied"):
+            raise RuntimeError("Invalid display or selection evidence")
+        expected = {
+            "documentFullScreenDuringPanel": True, "focusRestored": True, "documentUnchanged": True,
+            "selectionBefore": [13, 5], "selectionAfter": [13, 5],
+            "panel": {
+                "screen": display, "draftLength": len("Explain defer"), "isKey": True, "visible": True,
+                "isOnActiveSpace": True, "pasteboardUnchanged": True, "accessibilitySelection": access,
+            },
+        }
+        # Compare JSON types as well as values. In Python True == 1.
+        if json.dumps(result, sort_keys=True) != json.dumps(expected, sort_keys=True):
+            raise RuntimeError("Unexpected full-screen evidence")
+        output.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":

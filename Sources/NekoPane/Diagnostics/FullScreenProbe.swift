@@ -188,6 +188,9 @@ final class FullScreenProbe: NSObject, NSWindowDelegate {
         ) else { throw Failure("Lost input focus before Escape") }
         panel.sendEvent(escape)
         guard !panel.isVisible else { throw Failure("Escape did not hide the panel") }
+        guard NSPasteboard.general.changeCount == pasteboardCount else {
+            throw Failure("Pasteboard changed before dismissal")
+        }
         let restored = folder.appendingPathComponent("restored")
         try Data().write(to: folder.appendingPathComponent("hidden"), options: .atomic)
         try await wait("The document did not recover focus") {
