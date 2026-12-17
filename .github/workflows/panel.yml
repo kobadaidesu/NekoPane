@@ -30,7 +30,7 @@ concurrency:
 jobs:
   experience:
     runs-on: macos-26
-    timeout-minutes: 18
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
@@ -69,7 +69,7 @@ jobs:
       - name: Compare styled scrolling with two controls
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/profile_scroll.py "$PANEL" dist/evidence
-      - name: Compare viewport fills and independently composited layers
+      - name: Compare code backgrounds with rounded paths and clipped rectangles
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/backdrop_timing.py "$PANEL" dist/evidence
       - name: Compare row and block styling in the same AppKit process
