@@ -109,9 +109,11 @@ private final class Options: ObservableObject {
                 reload()
                 petMessage = ""
                 app.panelChanged()
+            } catch let failure as SpriteSheet.Failure {
+                petMessage = failure.localizedDescription
             } catch {
-                petMessage = localized("Use one local PNG with 7 rows of 16:9 frames, up to 8 MiB.",
-                                       "16:9 のコマを 7 行並べた 8 MiB 以下の PNG を指定してください。")
+                petMessage = localized("Couldn’t read or save the image. Check file permissions.",
+                                       "画像を読み込めないか、保存できません。ファイルのアクセス権を確認してください。")
             }
         }
     }
@@ -272,7 +274,10 @@ private struct Preferences: View {
                 HStack {
                     Text(options.accountMessage)
                     Spacer()
-                    if options.busy { ProgressView().controlSize(.small) }
+                    if options.busy {
+                        ProgressView().controlSize(.small)
+                            .accessibilityLabel(Text(localized("Working…", "処理中…")))
+                    }
                 }
                 HStack {
                     if options.signedIn {

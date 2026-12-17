@@ -138,6 +138,7 @@ enum EditorProbe {
         try JSONSerialization.data(withJSONObject: report).write(to: output, options: .atomic)
         if canPost {
             try await wait("Missing final selection snapshot") { snapshot("reopened") }
+            guard !panel.isKeyWindow else { throw Failure("Hidden panel retained keyboard focus") }
             for down in [true, false] {
                 guard editorIsFrontmost(), CGPreflightPostEventAccess(),
                       let arrow = CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down) else {
@@ -145,6 +146,9 @@ enum EditorProbe {
                 }
                 arrow.flags = []
                 arrow.postToPid(pid)
+            }
+            try await wait("VS Code did not acknowledge Left Arrow with the panel process still alive") {
+                FileManager.default.fileExists(atPath: root.appendingPathComponent("caret").path)
             }
         }
     }
