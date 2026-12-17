@@ -17,6 +17,10 @@ final class CommandPalette: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     let search = NSSearchField()
     private let list = NSTableView()
     private let scroll = NSScrollView()
+    private let empty = NSTextField(labelWithString: localized("No results", "該当する項目がありません"))
+    private let resultsTop: CGFloat = 54
+    private var verticalPadding: CGFloat { resultsTop + 12 }
+    var preferredHeight: CGFloat { verticalPadding + 7 * list.rowHeight }
     private var all: [Entry] = []
     private var filtered: [Entry] = []
     var dismiss: (() -> Void)?
@@ -47,8 +51,11 @@ final class CommandPalette: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
+        empty.textColor = .secondaryLabelColor
+        empty.alignment = .center
         addSubview(search)
         addSubview(scroll)
+        addSubview(empty)
         isHidden = true
     }
 
@@ -75,6 +82,8 @@ final class CommandPalette: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         let query = search.stringValue
         filtered = all.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
         list.reloadData()
+        scroll.isHidden = filtered.isEmpty
+        empty.isHidden = !filtered.isEmpty
         if !filtered.isEmpty {
             list.selectRowIndexes([0], byExtendingSelection: false)
             list.scrollRowToVisible(0)
@@ -134,7 +143,9 @@ final class CommandPalette: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     override func layout() {
         super.layout()
         search.frame = NSRect(x: 14, y: 14, width: bounds.width - 28, height: 32)
-        scroll.frame = NSRect(x: 12, y: 54, width: bounds.width - 24, height: max(0, bounds.height - 66))
+        scroll.frame = NSRect(x: 12, y: resultsTop, width: bounds.width - 24,
+                              height: max(0, bounds.height - verticalPadding))
+        empty.frame = NSRect(x: 12, y: floor(scroll.frame.midY) - 10, width: bounds.width - 24, height: 20)
         list.sizeLastColumnToFit()
     }
 

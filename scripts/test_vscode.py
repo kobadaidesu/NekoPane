@@ -49,7 +49,56 @@ def vscode(root, download):
         return app / "Contents/MacOS" / plistlib.load(info)["CFBundleExecutable"]
 
 
-def exercise(root, code, diagnostic):
+def run_probe(root, diagnostic, env, codex):
+    command = [diagnostic, "--editor-probe", root / "panel.json"]
+    if codex is None:
+        subprocess.run(command, cwd=root, env=env, check=True, timeout=45)
+        return
+
+    from test_codex_client import check, client_fixture, messages, request_checks
+
+    def wait_for(path):
+        deadline = time.monotonic() + 8
+        while not path.is_file():
+            check(time.monotonic() < deadline, "The panel did not acknowledge the Go stream")
+            time.sleep(0.01)
+
+    conversation = root / "go.json"
+    seen = []
+
+    def stream(number):
+        wait_for(conversation)
+        go = json.loads(conversation.read_text())
+        if number == 2:
+            yield go["reply"]
+            return
+        check(number == 1, "Unexpected extra Go turn")
+        for index, part in enumerate(go["parts"]):
+            marker = root / f"seen-{index}"
+            check(not marker.exists(), "Chunk acknowledged before delivery")
+            yield part
+            wait_for(marker)
+            seen.append(part)
+
+    with client_fixture(root, codex, stream) as requests:
+        subprocess.run(command, cwd=root, env={**env, "NEKOPANE_EDITOR_CODEX": "1"}, check=True, timeout=45)
+        check(len(requests) == 2, "Expected two Go turns through the local provider")
+        evidence = request_checks(requests, root, ("com.microsoft.VSCode", "Visual Studio Code"))
+        go = json.loads(conversation.read_text())
+        first = [("user", go["prompt"])]
+        follow_up = [*first, ("assistant", "".join(go["parts"])), ("user", go["followUp"])]
+        evidence.update({
+            "firstChunkDisplayedBeforeCompletion": len(seen) > 1 and seen == go["parts"],
+            "exactQuestion": messages(requests[0]) == first,
+            "followUpWithExactGoAnswer": messages(requests[1]) == follow_up,
+            "serverExited": (root / "codex-status").read_text() == "exited",
+        })
+        for name, passed in evidence.items():
+            check(passed, f"Codex check failed: {name}")
+        return evidence
+
+
+def exercise(root, code, diagnostic, codex=None):
     for folder in ["sample", "profile/User", "extensions", "home"]:
         (root / folder).mkdir(parents=True)
     file = root / "sample/main.go"
@@ -89,8 +138,7 @@ def exercise(root, code, diagnostic):
                     raise RuntimeError("VS Code did not open the test selection")
                 time.sleep(0.05)
             env["NEKOPANE_EDITOR_PID"] = str(editor.pid)
-            subprocess.run([diagnostic, "--editor-probe", root / "panel.json"],
-                           cwd=root, env=env, check=True, timeout=45)
+            evidence = run_probe(root, diagnostic, env, codex)
             if editor.wait(timeout=35) != 0:
                 raise RuntimeError("The VS Code extension test failed")
         except Exception:
@@ -106,6 +154,8 @@ def exercise(root, code, diagnostic):
 
     report = {name: json.loads((root / f"{name}.json").read_text())
               for name in ["before", "after", "reopened", "panel"]}
+    if evidence is not None:
+        report["codex"] = evidence
     if not report["before"] == report["after"] == report["reopened"]:
         raise RuntimeError("The editor state changed")
     report["leftArrowReachedGoEditor"] = (root / "caret").exists() if report["panel"]["hotKeyEvents"] else None
@@ -118,13 +168,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("diagnostic", type=Path, help="NekoPane built with -DNEKOPANE_DIAGNOSTICS")
     parser.add_argument("--download-if-missing", action="store_true", help="Use a temporary Microsoft-signed copy")
+    parser.add_argument("--codex", type=Path, help="Use a native Codex CLI with a disposable loopback provider")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("A macOS desktop session is required")
+    if args.codex is not None and not (args.codex.is_file() and os.access(args.codex, os.X_OK)):
+        parser.error("Expected an executable Codex CLI")
     with tempfile.TemporaryDirectory(prefix="np-editor-") as tmp:
         root = Path(tmp).resolve()
-        report = exercise(root, vscode(root, args.download_if_missing), args.diagnostic.resolve(strict=True))
+        report = exercise(root, vscode(root, args.download_if_missing), args.diagnostic.resolve(strict=True), args.codex)
     result = json.dumps(report, indent=2, sort_keys=True)
     print(result)
     if args.output:
