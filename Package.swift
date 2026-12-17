@@ -13,6 +13,7 @@ let package = Package(
 
 #if os(macOS)
 package.targets += [
+    .executableTarget(name: "NekoPane", dependencies: ["NekoPaneKit"], path: "Sources/Launcher"),
     .target(name: "NekoPaneKit", dependencies: ["NekoCore"], path: "Sources/NekoPane"),
     .testTarget(name: "NekoPaneTests", dependencies: ["NekoPaneKit", "NekoCore"])
 ]
