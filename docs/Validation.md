@@ -1,6 +1,6 @@
 # Verifying the editor round trip
 
-The release question is whether someone can ask about selected Go code and get back to the same editing position. [The macOS run](https://github.com/kobadaidesu/NekoPane/actions/runs/50043311682) used VS Code 1.151.0 in Restricted Mode, Apple’s window server and Codex CLI 0.178.0. A temporary provider supplied the account response and model text. No ChatGPT subscription participated.
+The release question is whether someone can ask about selected Go code and get back to the same editing position. [The macOS run](https://github.com/kobadaidesu/NekoPane/actions/runs/50043311682) used VS Code 1.151.0 in Restricted Mode, Apple’s window server and Codex CLI 0.178.0. A temporary relay simulated the account, and a local provider supplied the model text. No ChatGPT subscription participated.
 
 ## What the test observed
 
@@ -21,7 +21,7 @@ The test inserts text directly into the native view and dispatches Return and Es
 | Shortcut collision or composition | [Keyboard tests](../Tests/NekoPaneTests/ShortcutTests.swift) cover an occupied global key, persistence, both languages and marked text. [Panel tests](../Tests/NekoPaneTests/PanelTests.swift) exercise marked text during refresh, keyboard routing and hiding a running answer. |
 | Late results and mixed contexts | [Session tests](../Tests/NekoCoreTests/ChatSessionTests.swift) exercise changes of app, draft history, deletion and interruption. [SQLite tests](../Tests/NekoCoreTests/HistoryTests.swift) reopen stored turns under their original scope. |
 | App Server crash or lost transport | [Client tests](../Tests/NekoCoreTests/CodexClientTests.swift) cover reordered notifications, cancellation before and after submission, timeouts, large streams, process death without automatic replay and malformed data. The [protocol probe](codex-probe.md) checks both real transports. |
-| Incomplete Markdown or clipped replies | [Parser tests](../Tests/NekoCoreTests/MarkdownTests.swift) compare final and incremental text. [TextKit tests](../Tests/NekoPaneTests/TranscriptTests.swift) check selection, code ranges, color contrast and scrolling. [Performance results](Benchmarks.md) cover 100,000 characters, interrupted rendering and 2,000 warm invocations. |
+| Incomplete Markdown or clipped replies | [Parser tests](../Tests/NekoCoreTests/MarkdownTests.swift) compare final and incremental text. [TextKit tests](../Tests/NekoPaneTests/TranscriptTests.swift) check selection, code ranges, color contrast and scrolling. [Performance results](Benchmarks.md) cover 100,000 characters, hidden delivery and reopening, and 2,000 warm invocations. |
 | Shipping the wrong binary | [Distribution](Release.md) verifies both slices, checksums, the mounted image, a fresh database and an actual launch. Diagnostic commands use a separate build. |
 
 ## Checks that still need a person or a different Mac
