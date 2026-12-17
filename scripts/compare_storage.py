@@ -12,7 +12,8 @@ from probe_codex import Client, check, fixture
 def exercise(location, mode):
     home = location / "profile"
     home.mkdir(mode=0o700)
-    test = Client(home,False)
+    test = Client(home, False)
+    test.work.chmod(0o700)
     with fixture(home):
         executable = os.environ["NEKOPANE_TEST_CODEX"]
         launch = json.loads(subprocess.check_output([
