@@ -7,6 +7,7 @@ on:
       - Package.swift
       - 'scripts/diagnostics.sh'
       - 'scripts/test_vscode.py'
+      - 'scripts/test_full_screen.py'
       - 'scripts/profile_scroll.py'
       - 'Benchmarks/StyleBenchmark.swift'
       - 'Benchmarks/style.sh'
@@ -49,9 +50,6 @@ jobs:
         run: |
           "$PANEL" --panel-performance dist/evidence/panel.json
           cat dist/evidence/panel.json
-      - name: Verify VS Code focus and selection across two invocations
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
       - name: Compare styled scrolling with two controls
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/profile_scroll.py "$PANEL" dist/evidence
@@ -60,6 +58,12 @@ jobs:
         run: |
           Benchmarks/style.sh > dist/evidence/style.txt
           cat dist/evidence/style.txt
+      - name: Verify VS Code focus and selection across two invocations
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
+      - name: Keep the document focused on its full-screen Space
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: python3 scripts/test_full_screen.py "$PANEL" dist/evidence/full-screen.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
