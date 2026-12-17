@@ -1,5 +1,7 @@
 #if NEKOPANE_DIAGNOSTICS
 import AppKit
+import ApplicationServices
+import NekoCore
 
 @MainActor
 final class FullScreenProbe: NSObject, NSWindowDelegate {
@@ -116,14 +118,39 @@ final class FullScreenProbe: NSObject, NSWindowDelegate {
             .write(to: output, options: .atomic)
     }
 
+    private func checkSelection(in host: NSRunningApplication) async throws -> String {
+        let owner = host.processIdentifier
+        func focused() -> Bool {
+            !host.isTerminated && getppid() == owner &&
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == owner
+        }
+
+        let trusted = AXIsProcessTrusted()
+        guard focused() else { throw Failure("Document lost focus before selection capture") }
+        let outcome: String
+        do {
+            let text = try await SelectionReader.capture(from: owner)
+            guard trusted, text == "defer" else { throw Failure("Unexpected selection from the document") }
+            outcome = "matched"
+        } catch SelectionError.denied where !trusted {
+            outcome = "denied"
+        }
+        guard focused(), trusted == AXIsProcessTrusted() else {
+            throw Failure("Document focus or Accessibility access changed during capture")
+        }
+        return outcome
+    }
+
     private func checkPanel(_ controller: PanelController, in folder: URL) async throws {
         let owner = getppid()
         guard let host = NSRunningApplication(processIdentifier: owner),
+              host.bundleIdentifier == "org.nekopane.tests.FullScreen",
               let executable = host.executableURL, UUID(uuidString: folder.lastPathComponent) != nil,
-              executable.resolvingSymlinksInPath() == Bundle.main.executableURL?.resolvingSymlinksInPath(),
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else {
+              executable.resolvingSymlinksInPath() == Bundle.main.executableURL?.resolvingSymlinksInPath() else {
             throw Failure("Expected the full-screen fixture as parent")
         }
+        let pasteboardCount = NSPasteboard.general.changeCount
+        let selectionResult = try await checkSelection(in: host)
         let panel = controller.panel
         let editor = controller.pane.composer.editor
         func ready() -> Bool {
@@ -133,6 +160,7 @@ final class FullScreenProbe: NSObject, NSWindowDelegate {
 
         controller.perform(.toggle)
         try await wait("Panel not visible and focused on the active Space", until: ready)
+        guard controller.session?.selection == nil else { throw Failure("Toggle attached the selection") }
         let draft = "Explain defer"
         editor.insertText(draft, replacementRange: editor.selectedRange())
         guard editor.string == draft && controller.session?.draft == draft else {
@@ -140,7 +168,10 @@ final class FullScreenProbe: NSObject, NSWindowDelegate {
         }
         guard let screen = panel.screen, let display = NSScreen.screens.firstIndex(of: screen)
         else { throw Failure("Could not locate the panel display") }
+        let unchanged = NSPasteboard.general.changeCount == pasteboardCount
+        guard unchanged else { throw Failure("Pasteboard changed during selection capture or panel invocation") }
         let state: [String: Any] = [
+            "accessibilitySelection": selectionResult, "pasteboardUnchanged": unchanged,
             "screen": display, "isKey": panel.isKeyWindow, "isOnActiveSpace": panel.isOnActiveSpace,
             "visible": panel.occlusionState.contains(.visible), "draftLength": editor.string.count
         ]

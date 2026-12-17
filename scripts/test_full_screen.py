@@ -38,10 +38,14 @@ def run(panel, output):
                         print(line.replace(str(root), "<fixture>")[:500])
             raise RuntimeError("Missing full-screen result")
         result = json.loads(report.read_text())
+        evidence = result["panel"]
         if not (result["documentFullScreenDuringPanel"] and result["focusRestored"]
                 and result["documentUnchanged"] and result["selectionBefore"] == result["selectionAfter"] == [13, 5]
-                and all(result["panel"][key] for key in ["isKey", "visible", "isOnActiveSpace"])):
+                and all(evidence[key] for key in ["isKey", "visible", "isOnActiveSpace"])):
             raise RuntimeError("Incomplete full-screen evidence")
+        if (evidence.get("accessibilitySelection") not in ("matched", "denied")
+                or evidence.get("pasteboardUnchanged") is not True):
+            raise RuntimeError("Incomplete selection evidence")
         output.write_bytes(report.read_bytes())
 
 
