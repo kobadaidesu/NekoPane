@@ -205,7 +205,7 @@ struct PanelTests {
         editor.setMarkedText("へんかん", selectedRange: NSRange(location: 0, length: 4),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
         try #require(editor.hasMarkedText())
-        view.retry.invoke?()
+        try sendButtonAction(view.retry)
         #expect(editor.hasMarkedText() && editor.string == "へんかん")
         editor.unmarkText()
         #expect(session.exchanges.count == 4)

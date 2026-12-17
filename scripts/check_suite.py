@@ -10,15 +10,23 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 
-def verify(folder, listing, native):
-    expected = Counter(name.replace("/", ".") for name in listing.splitlines()
-                       if name.startswith(("NekoCoreTests.", "NekoPaneTests.")))
-    deferred = {"NekoCoreTests.installedCodexStreamsWithLocalProvider()"}
-    if native:
-        deferred.add("NekoPaneTests.panelTalksThroughInstalledCodex()")
-    if not deferred.issubset(expected) or "NekoCoreTests.installedCodexUsesAnEmptyProfile()" not in expected:
-        raise RuntimeError("SwiftPM did not discover the expected test targets")
+CORE_LOOPBACK = "NekoCoreTests.installedCodexStreamsWithLocalProvider()"
+PANEL_LOOPBACK = "NekoPaneTests.panelTalksThroughInstalledCodex()"
 
+
+def verify(folder, listing, native):
+    names = [name.replace("/", ".") for name in listing.splitlines()
+             if name.startswith(("NekoCoreTests.", "NekoPaneTests."))]
+    deferred = {CORE_LOOPBACK}
+    if native:
+        deferred.add(PANEL_LOOPBACK)
+    if not deferred.issubset(names) or "NekoCoreTests.installedCodexUsesAnEmptyProfile()" not in names:
+        raise RuntimeError("SwiftPM did not discover the expected test targets")
+    check_reports(folder, names, deferred)
+
+
+def check_reports(folder, names, deferred=frozenset()):
+    expected = Counter(names)
     completed, skipped = Counter(), set()
     for file in folder.glob("*.xml"):
         try:
@@ -38,7 +46,7 @@ def verify(folder, listing, native):
         raise RuntimeError(f"Found {sum(completed.values())}/{sum(expected.values())} results. Mismatch {diff[:5]}")
     if skipped != deferred:
         raise RuntimeError(f"Unexpected skip list {sorted(skipped)}")
-    print(f"Passed {sum(completed.values()) - len(skipped)} tests. Deferred to loopback runs {len(skipped)}.")
+    print(f"Completed {sum(completed.values()) - len(skipped)}. Deferred to loopback runs {len(skipped)}.")
 
 
 def main():
