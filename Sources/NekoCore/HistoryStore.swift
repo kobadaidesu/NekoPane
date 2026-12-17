@@ -14,17 +14,25 @@ public actor HistoryStore {
         db = try Database(url: url)
     }
 
+    func item(in scope: SavedScope, id: UUID?) throws -> HistoryItem? {
+        if let id {
+            return try db.prepare("""
+                SELECT id, thread_id, title FROM conversations WHERE id = ? AND scope = ?
+                """, [id.uuidString, scope.key]).nextItem()
+        }
+        return try db.prepare("""
+            SELECT id, thread_id, title FROM conversations
+            WHERE scope = ? ORDER BY last_turn DESC LIMIT 1
+            """, [scope.key]).nextItem()
+    }
+
     public func items(in scope: SavedScope) throws -> [HistoryItem] {
         let statement = try db.prepare("""
             SELECT id, thread_id, title FROM conversations
             WHERE scope = ? ORDER BY last_turn DESC
             """, [scope.key])
         var items: [HistoryItem] = []
-        while try statement.next() {
-            items.append(try HistoryItem(
-                id: statement.uuid(0), threadID: statement.text(1), title: statement.requiredText(2)
-            ))
-        }
+        while let item = try statement.nextItem() { items.append(item) }
         return items
     }
 
@@ -181,6 +189,11 @@ private final class Statement {
         case SQLITE_ROW: return true
         case let code: throw HistoryError.database(code)
         }
+    }
+
+    func nextItem() throws -> HistoryItem? {
+        guard try next() else { return nil }
+        return try HistoryItem(id: uuid(0), threadID: text(1), title: requiredText(2))
     }
 
     func text(_ index: Int32) -> String? {
