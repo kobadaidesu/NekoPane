@@ -33,7 +33,7 @@ jobs:
         run: |
           scripts/dmg.sh
           exe=dist/NekoPane.app/Contents/MacOS/NekoPane
-          if LC_ALL=C grep -aqE -- '--screenshots|--measure-idle|--panel-performance|--editor-probe' "$exe"; then
+          if LC_ALL=C grep -aqE -- '--screenshots|--measure-|--panel-performance|--editor-probe|--full-screen-probe|--profile-scroll' "$exe"; then
             echo "Diagnostic commands found in the distributable app." >&2
             exit 1
           fi
@@ -58,4 +58,38 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
           compression-level: 0
+          retention-days: 14
+
+  intel:
+    name: Run the same build on Intel and test the macOS 15 fallback
+    needs: package
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: NekoPane-universal-adhoc
+          path: dist
+      - name: Verify and launch the Intel slice
+        run: |
+          sw_vers
+          test "$(uname -m)" = x86_64
+          (cd dist && shasum -a 256 -c NekoPane-*.sha256)
+          ditto -x -k dist/NekoPane-*.zip dist
+          codesign --verify --strict --verbose dist/NekoPane.app
+          swift -swift-version 6 scripts/smoke.swift
+      - name: Check the fallback panel on a pre-Liquid Glass system
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          swift --version
+          panel=$(scripts/diagnostics.sh)
+          "$panel" --screenshots dist/fallback -AppleLanguages "(en)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: panel-macos15-intel
+          path: dist/fallback
+          if-no-files-found: error
           retention-days: 14
