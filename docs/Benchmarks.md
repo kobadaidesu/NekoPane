@@ -36,7 +36,7 @@ The last two rows are a stress test that bypasses normal batching. The first thr
 
 ### Scroll cost
 
-Each trial moves 48 points per display callback, 60 steps in each direction starting 4,800 points into the document. Interval CPU comes from the main thread’s CPU clock. The skipped-slot estimate compares actual callback gaps with the preceding scheduled period. Other work on the desktop can delay a callback.
+Each trial moves 48 points per display callback, 60 steps in each direction starting 4,800 points into the document. Interval CPU comes from the main thread’s CPU clock. The skipped-slot estimate compares each display-link timestamp with the previous target and period. Callback gaps use a separate wall clock. Other work on the desktop can delay a callback.
 
 | 120 steps | Main-thread CPU per interval | Callbacks/s | Estimated skipped slots |
 | --- | ---: | ---: | ---: |
@@ -83,7 +83,7 @@ The full pass revisits every previous line. The incremental path can replace an 
 | Swift scanner and JSONDecoder | 48.91 / 62.20 | 45.38 / 87.67 |
 | Swift scanner and Rust serde_json | 9.33 / 15.19 | 6.23 / 11.44 |
 
-The Swift scanner alone took a median 0.224 ms with small reads. The typed Rust decoder saved about 5.35 µs per event averaged across the small-read median runs. It handles one notification shape. We kept Swift for the app because no trace linked decoding to missed frames, and shipping Rust would require another compiler, two static-library slices and an unsafe boundary. Reconsider if production traces show decode queues building up.
+The Swift scanner alone took a median 0.224 ms with small reads. Compared with the Swift scanner and JSONSerialization, the typed Rust decoder saved about 5.35 µs per event averaged across the small-read median runs. It handles one notification shape. We kept Swift for the app because no trace linked decoding to missed frames, and shipping Rust would require another compiler, two static-library slices and an unsafe boundary. Reconsider if production traces show decode queues building up.
 
 ### Codex transport and first text
 
