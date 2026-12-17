@@ -493,14 +493,6 @@ final class PanelController: NSObject, NSWindowDelegate {
                 panel.animator().setFrame(target, display: true)
             }
         } else {
-            #if NEKOPANE_DIAGNOSTICS
-            if let trace = PanelPerformance.replay, !visible {
-                trace.beforeFrame()
-                panel.setFrame(target, display: trace.strategy != .coalesce)
-                trace.afterFrame()
-                return
-            }
-            #endif
             panel.setFrame(target, display: true)
         }
     }

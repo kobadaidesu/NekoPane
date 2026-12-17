@@ -107,20 +107,6 @@ final class TranscriptView: NSView, NSTextViewDelegate {
             text.setFrameSize(NSSize(width: width, height: text.frame.height))
         }
         guard let manager = text.textLayoutManager else { return min(limit, text.frame.height) }
-        #if NEKOPANE_DIAGNOSTICS
-        if let trace = PanelPerformance.replay, trace.strategy == .lineCap {
-            // Even a blank paragraph uses a 5 pt font. Count just one point per hard break.
-            var floor: CGFloat = 0
-            for byte in storage.string.utf8 where byte == 10 {
-                floor += 1
-                if floor >= limit {
-                    trace.usedLineCap = true
-                    cappedSize = size
-                    return limit
-                }
-            }
-        }
-        #endif
         manager.ensureLayout(for: CGRect(origin: .zero, size: size))
         let measured = ceil(manager.usageBoundsForTextContainer.maxY) + 2 * TranscriptStyle.margin.height
         cappedSize = measured >= limit ? size : nil
