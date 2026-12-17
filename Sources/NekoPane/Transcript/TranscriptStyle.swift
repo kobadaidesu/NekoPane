@@ -79,6 +79,25 @@ enum TranscriptStyle {
         return NSAttributedString(string: suffix, attributes: style)
     }
 
+    static func append(_ lines: [MarkdownLine], to output: NSMutableAttributedString, group: inout String?) {
+        var remaining = lines[...]
+        while let first = remaining.first {
+            if first.kind == .code, let group {
+                let block = remaining.prefix { $0.kind == .code }
+                let source = block.map(\.text).joined(separator: "\n") + "\n"
+                var start = output.length
+                output.append(extensionText(source, group: group))
+                for line in block {
+                    applySpans(line, to: output, at: start)
+                    start += line.text.utf16.count + 1
+                }
+                remaining.removeFirst(block.count)
+            } else {
+                append(remaining.removeFirst(), to: output, group: &group, sealed: true)
+            }
+        }
+    }
+
     static func append(
         _ line: MarkdownLine, to output: NSMutableAttributedString, group: inout String?, sealed: Bool
     ) {
@@ -114,6 +133,10 @@ enum TranscriptStyle {
         if let copyRange {
             output.addAttribute(.link, value: "nekopane:copy-code", range: copyRange)
         }
+        applySpans(line, to: output, at: start)
+    }
+
+    private static func applySpans(_ line: MarkdownLine, to output: NSMutableAttributedString, at start: Int) {
         for span in line.spans {
             let range = NSRange(location: start + span.range.location, length: span.range.length)
             output.addAttributes(attributes(for: span.style), range: range)
