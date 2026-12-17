@@ -75,6 +75,14 @@ struct PetViewTests {
         let lastRow = try pixels(of: pet)
         #expect(lastRow[2] > lastRow[0])
 
+        source.setFillColor(CGColor(red: 0, green: 1, blue: 0, alpha: 1))
+        source.fill(CGRect(x: 0, y: 0, width: 64, height: 252))
+        let replacement = try #require(source.makeImage())
+        let next = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(next, replacement, nil)
+        try #require(CGImageDestinationFinalize(next))
+        let replacementBytes = try Data(contentsOf: url)
+        try #require(replacementBytes != original)
         let cancelled = Task { @MainActor in
             try await pet.setSpriteSheet(url, persistingTo: saved)
         }
