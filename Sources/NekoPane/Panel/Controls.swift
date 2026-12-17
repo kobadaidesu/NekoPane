@@ -1,9 +1,5 @@
 import AppKit
 
-func localized(_ english: String, _ japanese: String) -> String {
-    Locale.preferredLanguages.first?.hasPrefix("ja") == true ? japanese : english
-}
-
 @MainActor
 final class SymbolButton: NSButton {
     var invoke: (() -> Void)?
@@ -104,7 +100,6 @@ final class Composer: NSView, NSTextViewDelegate {
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.autoresizingMask = [.width]
         editor.delegate = self
-        editor.setAccessibilityLabel(localized("Message", "質問"))
         scroll.documentView = editor
         placeholder.textColor = .secondaryLabelColor
         placeholder.setAccessibilityElement(false)
@@ -126,11 +121,16 @@ final class Composer: NSView, NSTextViewDelegate {
             submit.set(generating ? "stop.circle.fill" : "arrow.up.circle.fill",
                        generating ? localized("Stop", "生成を停止") : localized("Send", "送信"))
         }
-        if temporary {
-            placeholder.stringValue = localized("Temporary chat", "一時チャット")
+        let prompt = if temporary {
+            localized("Temporary chat", "一時チャット")
+        } else if expanded {
+            localized("Ask a follow-up", "続けて質問する")
         } else {
-            placeholder.stringValue = expanded ? localized("Ask a follow-up", "続けて質問する")
-                                               : localized("Ask anything", "質問を入力")
+            localized("Ask anything", "質問を入力")
+        }
+        if placeholder.stringValue != prompt {
+            placeholder.stringValue = prompt
+            editor.setAccessibilityLabel(prompt)
         }
         refresh()
     }

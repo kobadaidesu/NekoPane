@@ -10,7 +10,7 @@ final class PaneView: NSView {
     let copy = SymbolButton("doc.on.doc", localized("Copy answer", "回答をコピー"))
     let retry = SymbolButton("arrow.clockwise", localized("Regenerate", "再生成"))
     let commands = SymbolButton("ellipsis", localized("Commands", "コマンド"))
-    let removeAttachment = SymbolButton("xmark.circle.fill", localized("Remove selection", "選択範囲を削除"))
+    let removeAttachment = SymbolButton("xmark.circle.fill", localized("Remove attachment", "添付を外す"))
     let noticeAction = NSButton(title: "", target: nil, action: nil)
     private let separator = NSBox()
     private let hint = Hint(labelWithString: "")
@@ -37,6 +37,7 @@ final class PaneView: NSView {
         indicator.style = .spinning
         indicator.controlSize = .small
         indicator.isDisplayedWhenStopped = false
+        indicator.setAccessibilityElement(false)
         selection.drawsBackground = false
         selection.hasVerticalScroller = true
         selection.autohidesScrollers = true
@@ -93,6 +94,7 @@ final class PaneView: NSView {
         showsStatus = hasTranscript || pinned
         copy.isEnabled = session.lastAnswer != nil
         retry.isEnabled = !session.busy && hasTranscript
+        retry.set("arrow.clockwise", session.retryLabel)
         switch session.phase {
         case .waiting: hint.stringValue = localized("Thinking…", "考え中…")
         case .streaming: hint.stringValue = ""
@@ -189,4 +191,12 @@ final class PaneView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+}
+
+extension ChatSession {
+    var retryLabel: String {
+        exchanges.last?.question.selection == nil
+            ? localized("Regenerate", "再生成")
+            : localized("Review question and selection…", "質問と選択範囲を確認…")
+    }
 }

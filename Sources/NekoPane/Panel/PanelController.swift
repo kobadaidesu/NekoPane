@@ -70,11 +70,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         pane.retry.invoke = { [weak self] in self?.regenerate() }
         pane.commands.invoke = { [weak self] in self?.perform(.palette) }
         pane.palette.dismiss = { [weak self] in self?.dismissPalette() }
-        pane.removeAttachment.invoke = { [weak self] in
-            self?.session?.selection = nil
-            self?.pane.attachment(nil)
-            self?.resize()
-        }
+        pane.removeAttachment.invoke = { [weak self] in self?.removeAttachment() }
         pane.noticeAction.target = self
         pane.noticeAction.action = #selector(noticeClicked)
         NotificationCenter.default.addObserver(
@@ -340,13 +336,33 @@ final class PanelController: NSObject, NSWindowDelegate {
         didChange?()
     }
 
+    private func removeAttachment() {
+        guard let session, session.id == shownSessionID else { return }
+        session.selection = nil
+        pane.attachment(nil)
+        resize()
+        panel.makeFirstResponder(pane.composer.editor)
+    }
+
     private func regenerate() {
-        guard let session, !session.busy, let question = session.exchanges.last?.question else { return }
-        if !session.draft.isEmpty || session.selection != nil {
+        guard let session, session.id == shownSessionID, !session.busy,
+              let question = session.exchanges.last?.question else { return }
+        let editor = pane.composer.editor
+        if editor.hasMarkedText() || !editor.string.isEmpty || !session.draft.isEmpty || session.selection != nil {
             notice(localized("Send or clear your draft first.", "下書きを送信するか、消去してください。"))
             return
         }
-        submit(question)
+        guard let selection = question.selection else {
+            submit(question)
+            return
+        }
+        session.draft = question.text
+        session.selection = selection
+        clearNotice()
+        pane.composer.load(question.text)
+        pane.attachment(selection)
+        resize()
+        panel.makeFirstResponder(editor)
     }
 
     private func copyAnswer(close: Bool) {
@@ -465,11 +481,14 @@ private extension PanelController {
                 Task { await self?.showHistory() }
             })
         }
+        if session?.selection != nil {
+            rows.append(Entry(localized("Remove attachment", "添付を外す")) { [weak self] in self?.removeAttachment() })
+        }
         if session?.lastAnswer != nil {
             rows.append(item(localized("Copy answer and hide", "回答をコピーして閉じる"), .copyAndHide))
-            if session?.busy == false {
-                rows.append(Entry(localized("Regenerate", "再生成")) { [weak self] in self?.regenerate() })
-            }
+        }
+        if let session, !session.busy, !session.exchanges.isEmpty {
+            rows.append(Entry(session.retryLabel) { [weak self] in self?.regenerate() })
         }
         if session?.busy == true { rows.append(item(localized("Stop generating", "生成を停止"), .stop)) }
         for target in ChatMode.allCases where target != mode {
