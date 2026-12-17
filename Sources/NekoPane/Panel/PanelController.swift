@@ -405,7 +405,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func place(on screen: NSScreen) {
         let frame = savedFrames[screenKey(screen)]
-        let defaultWidth = defaults.double(forKey: "panelWidth")
+        let defaultWidth = CGFloat(defaults.double(forKey: "panelWidth"))
         let width = frame?.width ?? (defaultWidth > 0 ? max(390, defaultWidth) : 652)
         placement = PanelPlacement(screen: screen.visibleFrame, width: width, prior: frame, petHeight: petHeight)
     }
