@@ -201,6 +201,10 @@ Submission exceeded 50 ms in 24 control trials and 14 scanner trials. This fixtu
 
 To reproduce the pairs, run the panel command above at [the comparison commit](https://github.com/kobadaidesu/NekoPane/commit/13b272618635b1bc205566518e4a2370418b3149) and read `reply.tokenComparison`. The current app has no strategy switch.
 
+### When to resize the panel
+
+In [the window experiments](../Benchmarks/resize.md) we split the resize into height measurement, the frame change and responder assignment. A faster height calculation can move work into the frame change. Resizing before rendering the answer can delay bringing the window forward. We kept the original order and tightened the [replay checks](../Sources/NekoPane/Diagnostics/PanelPerformance.swift) for keyboard focus, the active conversation and the final line.
+
 ### Reopening while a reply finishes
 
 In a separate test the visible panel received the first 380 chunks (97,280 characters). The [probe](../Sources/NekoPane/Diagnostics/PanelPerformance.swift) allowed 180 ms for a 140 ms resize, flushed drawing and checked the visible prefix. It then hid the panel for eleven more chunks (2,720 characters). The timer starts at the next invocation. The probe required unchanged hidden text storage, a complete code block and the final marker in view.
