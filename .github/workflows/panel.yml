@@ -7,6 +7,9 @@ on:
       - Package.swift
       - 'scripts/diagnostics.sh'
       - 'scripts/test_vscode.py'
+      - 'scripts/ci-codex.sh'
+      - 'scripts/probe_codex.py'
+      - 'scripts/test_codex_client.py'
       - 'scripts/test_full_screen.py'
       - 'scripts/profile_scroll.py'
       - 'Benchmarks/StyleBenchmark.swift'
@@ -58,9 +61,15 @@ jobs:
         run: |
           Benchmarks/style.sh > dist/evidence/style.txt
           cat dist/evidence/style.txt
-      - name: Verify VS Code focus and selection across two invocations
+      - name: Locate a pinned native Codex executable
         if: "!cancelled() && steps.build.outcome == 'success'"
-        run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
+        id: codex
+        run: scripts/ci-codex.sh
+      - name: Ask two Go questions from VS Code through Codex with a local provider
+        if: "!cancelled() && steps.codex.outcome == 'success'"
+        run: |
+          python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json \
+            --download-if-missing --codex "$NEKOPANE_TEST_CODEX"
       - name: Keep the document focused on its full-screen Space
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_full_screen.py "$PANEL" dist/evidence/full-screen.json
