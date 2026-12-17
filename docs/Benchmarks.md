@@ -20,6 +20,42 @@ Keeping the transcript, draft selection and pet pose avoids reconstructing an un
 
 [Display-paced trials](../Sources/NekoPane/Diagnostics/DisplayTrial.swift) make a second check without forcing a draw. In the third run, across 30 calls the first eligible callback arrived in 15.82 / 34.16 ms. Its predicted presentation target was 31.63 / 46.77 ms. A callback and its prediction do not establish when light left the display. See the [panel measurements](measurements/panel.tsv) for the spread across runs.
 
+## Resident cost and first use
+
+[Resource measurements](https://github.com/kobadaidesu/NekoPane/actions/runs/50037729835) used the same diagnostic build for lazy and eager panel creation. Each row below covers 11 fresh processes in alternating order. The first seven rows waited two seconds after readiness and sampled ten seconds. The final row waited eight seconds and sampled 60 seconds. [All 88 samples](measurements/processes.tsv) include actual interval lengths and available WindowServer counters. A dash means the counter did not apply.
+
+| Mode | Process to ready (ms) | UI footprint (MB) | UI RSS (MB) | UI CPU (% of one core) |
+| --- | ---: | ---: | ---: | ---: |
+| Menu and shortcuts, panel deferred | 376.11 / 717.56 | 10.50 / 10.60 | 67.21 / 67.24 | 0.687 / 1.077 |
+| Also construct the panel and pet | 391.92 / 504.02 | 13.85 / 13.99 | 81.76 / 82.41 | 0.693 / 1.083 |
+| Invoke the deferred panel once and hide | 525.49 / 703.50 | 20.02 / 20.91 | 89.87 / 92.03 | 0.788 / 0.892 |
+| Invoke the preloaded panel once and hide | 457.41 / 907.09 | 19.93 / 20.96 | 89.82 / 92.01 | 0.795 / 0.894 |
+| Start Codex without opening the panel | 530.40 / 1,073.57 | 10.73 / 10.80 | 67.47 / 67.50 | 0.695 / 0.792 |
+| Hide a 100,000-character reply | 972.37 / 1,739.00 | 31.53 / 32.71 | 113.70 / 113.90 | 0.795 / 1.091 |
+| Same reply with Codex running | 1,068.15 / 1,482.56 | 31.74 / 32.41 | 113.97 / 114.05 | 0.788 / 1.240 |
+| Steady menu and shortcuts, panel deferred | 382.99 / 499.18 | 10.54 / 10.62 | 67.17 / 67.26 | 0.033 / 0.067 |
+
+**First invocation.** Readiness includes each row’s setup and marker detection. A fresh process can still benefit from OS caches. Inside the process, the first invocation through client submission took 187.32 / 276.01 ms with deferred creation and 124.09 / 230.41 ms with preloading. Deferring saves about 3.34 MB of median UI footprint before first use and costs about 63 ms on that first request. The app loads the panel on demand, except when another feature needs it, such as the desktop pet. Both first-use cases exceed 50 ms.
+
+**Idle targets.** Darwin’s `phys_footprint` at readiness stayed under 50 MB. RSS at the second process snapshot exceeded 50 MB even with no panel. It counts resident mappings, including shared pages. The 0.5% CPU goal held in the 60-second bare-menu trials. The earlier ten-second intervals missed it with either initialization policy. Process CPU counters advance in 10 ms increments, approximately 0.1 percentage points per ten seconds. The longer settle and sample both change, so these runs cannot isolate a specific startup task. WindowServer CPU in the combined trials measured 0.000 / 0.859% for the whole desktop. These counters do not measure energy use.
+
+### Total cost with Codex
+
+The CLI was a real, isolated, signed-out Codex 0.178.0 process that had read account status and the model catalog. The combined test used a separate scripted provider to generate the long answer. An authenticated turn and active model work can have different costs.
+
+| Trial, 11 each | Codex RSS (MB) | Codex CPU (%) | Tree RSS (MB) | Tree CPU (%) |
+| --- | ---: | ---: | ---: | ---: |
+| Menu with Codex | 64.49 / 64.95 | 0.099 / 0.198 | 131.91 / 132.42 | 0.879 / 0.990 |
+| Hidden 100,000-character answer with Codex | 64.57 / 64.80 | 0.099 / 0.199 | 178.59 / 178.73 | 0.891 / 1.431 |
+
+The tree sums RSS and CPU across a stable set of processes in each trial, then takes percentiles. Shared pages can count twice. A normal saved conversation lets its server shut down after 30 idle seconds with the UI closed. A live temporary thread keeps it alive. See the [resource guide](../Benchmarks/resources.md) and [workflow](../.github/workflows/resources.yml) for exact launch and measurement commands.
+
+### Repeated warm invocations
+
+The same job ran 2,000 warm opens after five warm-ups. The key editor was ready in 8.09 / 22.21 ms. Client submission took **11.36 / 25.16 ms**, with seven samples over 50 ms and a maximum of 91.32 ms. The first and last sets of 500 took 7.44 / 21.39 and 14.23 / 25.40 ms respectively. Median latency increased within this run. A longer trace with pauses between invocations could distinguish host contention from a growing cost in the app.
+
+UI footprint at 0, 500, 1,000, 1,500 and 2,000 cycles was 21.32, 21.47, 21.74, 21.84 and 21.79 MB. The final increase was 475,136 bytes. This burst tests repeated use. A day of normal use and leak detection answer different questions.
+
 ## Streaming while the display refreshes
 
 We fed one fixed-width Japanese line with an emoji on each display callback. The real session, buffer and native text view received 240 lines per trial. A subsequent callback recorded when each line had appeared in text storage. This includes time until observation. It excludes the CLI, disk history, network, model and screen presentation. The probe checked the text and the last visible line before starting the next trial.
