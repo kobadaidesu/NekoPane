@@ -78,7 +78,7 @@ for line in sys.stdin:
     elif method == "account/read":
         if mode == "stalled":
             continue
-        if mode in ("session", "persist-failed") and not session_login:
+        if mode in ("session", "persist-failed", "pending", "callback-on-cancel") and not session_login:
             reply({"account": None})
         else:
             reply({"account": {"type": "apiKey" if mode == "api" else "chatgpt"}})
@@ -103,6 +103,14 @@ for line in sys.stdin:
             print("\n".join(map(json.dumps, events)), flush=True)
         else:
             reply(result)
+    elif method == "account/login/cancel":
+        assert params == {"loginId": "fixture"}
+        if mode == "callback-on-cancel":
+            session_login = True
+            notify("account/login/completed", loginId="fixture", success=True)
+            reply({"status": "notFound"})
+        else:
+            reply({"status": "canceled"})
     elif method == "account/logout":
         session_login = False
         reply({})

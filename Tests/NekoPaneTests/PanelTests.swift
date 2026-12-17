@@ -38,7 +38,7 @@ private actor ScriptedAnswer: AnswerProvider {
     }
 
     func finish() { held?.resume(); held = nil }
-    func fail() { held?.resume(throwing: ChatFailure.network); held = nil }
+    func fail(_ error: ChatFailure = .network) { held?.resume(throwing: error); held = nil }
     func interrupt(_ id: UUID) async { held?.resume(throwing: ChatFailure.cancelled); held = nil }
     func forget(threadID: String) async {}
 }
@@ -136,7 +136,6 @@ struct PanelTests {
                                          shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
         var destinations = [PreferencesTab]()
         controller.showSettings = { destinations.append($0) }
-        controller.signIn = { Issue.record("Opening Settings started login") }
         let screen = try #require(NSScreen.main)
         defer { controller.hide() }
         controller.open(chat, screen: screen)
@@ -157,6 +156,45 @@ struct PanelTests {
         #expect(!controller.visible)
         #expect(chat.exchanges.count == 1)
         #expect(await !provider.isRunning)
+    }
+
+    @Test func signInOpensAccountChoicesAndReturnsToAnExplicitRetry() async throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let provider = ScriptedAnswer()
+        let library = ChatLibrary(store: nil)
+        let chat = library.newChat(in: .saved(.global))
+        let controller = PanelController(library: library, provider: provider,
+                                         shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        var destinations = [PreferencesTab]()
+        controller.showSettings = { destinations.append($0) }
+        let screen = try #require(NSScreen.main)
+        defer { controller.hide() }
+        controller.open(chat, screen: screen)
+        let editor = controller.pane.composer.editor
+        editor.insertText("What is defer?", replacementRange: editor.selectedRange())
+        try key(36, "\r", controller.panel)
+        await provider.waitForFirst()
+        await provider.fail(.authentication)
+        while chat.busy { await Task.yield() }
+        try #require(chat.phase == .failed(.authentication))
+        let action = controller.pane.noticeAction
+        try sendButtonAction(action)
+        try #require(destinations == [.account] && !controller.visible)
+        controller.accountChanged(signedIn: true)
+        controller.open(chat, screen: screen)
+        #expect(await provider.questions == ["What is defer?"])
+        #expect(action.title == localized("Retry", "再試行"))
+        controller.accountChanged(signedIn: false)
+        #expect(action.title == localized("Sign in", "ログイン"))
+        controller.accountChanged(signedIn: true)
+        try sendButtonAction(action)
+        while chat.busy { await Task.yield() }
+        #expect(await provider.questions == ["What is defer?", "What is defer?"])
+        #expect(destinations == [.account])
+        #expect(chat.phase == .ready)
     }
 
     @Test func hidingWhileReadingAnAnswerPreservesTheSelectionAndScrollPosition() async throws {

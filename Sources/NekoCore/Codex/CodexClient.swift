@@ -10,6 +10,7 @@ public actor CodexClient: AnswerProvider {
     private let profile: CodexProfile
     private let rpcTimeout: Duration
     private let turnTimeout: Duration
+    private let loginTimeout: Duration
     private var connection: StdioTransport?
     private var startup: Task<StdioTransport, Error>?
     private var retiring: Task<Void, Never>?
@@ -18,7 +19,7 @@ public actor CodexClient: AnswerProvider {
     private var pending = [Int: Call]()
     private var catalog = [String]()
     private var changingAccount = false
-    private var login: (id: String, result: AsyncStream<Bool>.Continuation)?
+    private var login: (id: String, result: AsyncStream<Bool>.Continuation, timer: Task<Void, Never>)?
     private var hasSessionLogin = false
     private var subscriptions = [String: Bool]()
     private var requests = [UUID: LiveTurn]()
@@ -30,14 +31,16 @@ public actor CodexClient: AnswerProvider {
     }
 
     init(executable: URL?, home: URL, storage: CodexLoginStorage = .keyring,
-         rpcTimeout: Duration, turnTimeout: Duration) {
+         rpcTimeout: Duration, turnTimeout: Duration, loginTimeout: Duration = .seconds(660)) {
         self.executable = executable
         self.profile = CodexProfile(home: home, storage: storage)
         self.rpcTimeout = rpcTimeout
         self.turnTimeout = turnTimeout
+        self.loginTimeout = loginTimeout
     }
 
     deinit {
+        login?.timer.cancel()
         login?.result.finish()
         connection?.close()
     }
@@ -46,7 +49,7 @@ public actor CodexClient: AnswerProvider {
     public var isRunning: Bool { connection != nil }
 
     public func shutdownIfIdle() async {
-        guard !hasSessionLogin, requests.isEmpty, !changingAccount else { return }
+        guard login == nil, !hasSessionLogin, requests.isEmpty, !changingAccount else { return }
         await shutdown()
     }
 
@@ -60,7 +63,7 @@ public actor CodexClient: AnswerProvider {
     }
 
     public func startLogin() async throws -> BrowserLogin {
-        guard requests.isEmpty, !changingAccount else { throw ChatFailure.busy }
+        guard requests.isEmpty, !changingAccount, login == nil else { throw ChatFailure.busy }
         changingAccount = true
         defer { changingAccount = false }
         let server = try await ready()
@@ -73,9 +76,22 @@ public actor CodexClient: AnswerProvider {
               let url = URL(string: value), url.scheme == "https",
               let host = url.host?.lowercased(), ["auth.openai.com", "chatgpt.com"].contains(host),
               url.user == nil, url.password == nil, url.port == nil || url.port == 443
-        else { throw ChatFailure.protocolError }
+        else {
+            disconnect(server, reason: .protocolError)
+            throw ChatFailure.protocolError
+        }
         catalog.removeAll()
         return BrowserLogin(url: url, completion: events)
+    }
+
+    public func cancelLogin() async {
+        guard !Task.isCancelled, let login, let server = connection else { return }
+        _ = try? await call("account/login/cancel", ["loginId": login.id], on: server)
+        guard connection === server, self.login?.id == login.id else { return }
+        if (try? await signedIn(on: server)) == true { return }
+        if connection === server, self.login?.id == login.id {
+            disconnect(server, reason: .cancelled)
+        }
     }
 
     public func logout() async throws {
@@ -138,11 +154,24 @@ public actor CodexClient: AnswerProvider {
 }
 
 private extension CodexClient {
+    func finishLogin(_ success: Bool? = nil) {
+        guard let login else { return }
+        self.login = nil
+        login.timer.cancel()
+        if let success {
+            hasSessionLogin = storage == .ephemeral && success
+            login.result.yield(success)
+        }
+        login.result.finish()
+    }
+
     func signedIn(on server: StdioTransport) async throws -> Bool {
+        let hadSession = hasSessionLogin
         let reply = try await call("account/read", ["refreshToken": false], on: server)
         guard connection === server else { throw ChatFailure.processExited }
         let signedIn = (reply["account"] as? RPCObject)?["type"] as? String == "chatgpt"
-        hasSessionLogin = storage == .ephemeral && signedIn
+        if signedIn { finishLogin(true) }
+        if signedIn || hadSession { hasSessionLogin = storage == .ephemeral && signedIn }
         return signedIn
     }
 
@@ -301,8 +330,7 @@ private extension CodexClient {
     func disconnect(_ server: StdioTransport, reason: ChatFailure) {
         guard connection === server else { return }
         connection = nil
-        login?.result.finish()
-        login = nil
+        finishLogin()
         hasSessionLogin = false
         startup = nil
         lines = JSONLines()
@@ -371,10 +399,7 @@ private extension CodexClient {
                     if method == "account/login/completed", let login,
                        let params = packet["params"] as? RPCObject,
                        params["loginId"] as? String == login.id, let success = params["success"] as? Bool {
-                        self.login = nil
-                        hasSessionLogin = storage == .ephemeral && success
-                        login.result.yield(success)
-                        login.result.finish()
+                        finishLogin(success)
                     }
                     return
                 }
@@ -404,8 +429,13 @@ private extension CodexClient {
             }
             // Completion can share this read with the start reply, before the caller resumes.
             if let continuation = call.loginResult, let id = result["loginId"] as? String, !id.isEmpty {
-                login?.result.finish()
-                login = (id, continuation)
+                // Let Codex's ten-minute browser deadline fire first. Never abandon a live callback.
+                let timer = Task { [weak self, loginTimeout] in
+                    do { try await Task.sleep(for: loginTimeout) } catch { return }
+                    guard !Task.isCancelled, let self else { return }
+                    await self.cancelLogin()
+                }
+                login = (id, continuation, timer)
             }
             if let live = call.starting {
                 guard let turn = result["turn"] as? RPCObject, let turnID = turn["id"] as? String, !turnID.isEmpty else {

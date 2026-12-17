@@ -11,7 +11,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     let library: ChatLibrary
     var provider: any AnswerProvider
     var showSettings: ((PreferencesTab) -> Void)?
-    var signIn: (() -> Void)?
     var didChange: (() -> Void)?
     var frameChanged: (() -> Void)?
     var model: String?
@@ -41,6 +40,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var redraw: Task<Void, Never>?
     private var copied: Task<Void, Never>?
     private var noticeHandler: (() -> Void)?
+    private var signedIn = false
     private let signposter = OSSignposter(subsystem: "org.nekopane.NekoPane", category: "Panel")
     var session: ChatSession? { library.current }
     var visible: Bool { panel.isVisible }
@@ -314,7 +314,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    func accountChanged(signedIn: Bool) {
+        self.signedIn = signedIn
+        if visible, session?.phase == .failed(.authentication) { explain(.authentication) }
+    }
+
     private func handle(_ update: ChatSession.Update, from source: ChatSession) {
+        if case .finished = update, source.phase == .failed(.authentication) { signedIn = false }
         guard visible, session === source, source === renderedSession else {
             if source === renderedSession {
                 switch update {
@@ -656,10 +662,13 @@ private extension PanelController {
 
     func explain(_ error: ChatFailure) {
         switch error {
+        case .authentication where signedIn:
+            notice(localized("Signed in. Retry your question.", "ログインしました。質問を再送できます。"),
+                   localized("Retry", "再試行")) { [weak self] in self?.regenerate() }
         case .authentication:
             notice(localized("Sign in with ChatGPT, then retry your question.",
                              "ChatGPT にログインしてから、もう一度送信してください。"),
-                   localized("Sign in", "ログイン")) { [weak self] in self?.signIn?() }
+                   localized("Sign in", "ログイン")) { [weak self] in self?.perform(.settings) }
         case .unavailable, .protocolError:
             notice(error == .unavailable
                    ? localized("Check the Codex CLI location and selected model.", "Codex CLI の場所とモデルを確認してください。")

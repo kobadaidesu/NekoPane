@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Verify Codex session-only storage with a dummy value and no browser login."""
 
 import os
 import signal

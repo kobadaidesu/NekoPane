@@ -47,7 +47,6 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.pet.position(on: window)
         }
         panel.showSettings = { [weak self] tab in self?.preferences(tab: tab) }
-        panel.signIn = { [weak self] in self?.preferences(tab: .account, login: true) }
         panel.didChange = { [weak self] in self?.panelChanged() }
         if pet.onDesktop { pet.update(panel: panel.panel, state: .idle) }
         pet.restore()
@@ -226,10 +225,10 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func preferences(tab: PreferencesTab = .general, login: Bool = false) {
+    func preferences(tab: PreferencesTab = .general) {
         controller.hide(restore: false)
         if settings == nil { settings = SettingsWindow(app: self) }
-        settings?.present(tab: tab, login: login)
+        settings?.present(tab: tab)
         scheduleShutdown()
     }
 

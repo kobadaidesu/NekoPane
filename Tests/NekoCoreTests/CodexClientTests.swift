@@ -89,6 +89,32 @@ private func ask(_ client: CodexClient, _ request: ChatRequest) async throws -> 
     #expect(await !client.isRunning)
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: ["pending", "callback-on-cancel"])
+func browserDeadlineResolvesWithTheServer(_ mode: String) async throws {
+    let fixture = try CodexFixture(mode)
+    defer { fixture.remove() }
+    let client = CodexClient(executable: fixture.executable, home: fixture.profile.home, storage: .ephemeral,
+                             rpcTimeout: .seconds(5), turnTimeout: .seconds(5), loginTimeout: .milliseconds(100))
+    let login = try await client.startLogin()
+    var completion = login.completion.makeAsyncIterator()
+    let result = await completion.next()
+    if mode == "callback-on-cancel" {
+        #expect(result == true)
+        await client.shutdownIfIdle()
+        #expect(await client.isRunning)
+        #expect(try await client.isSignedIn())
+    } else {
+        #expect(result == nil)
+        #expect(await !client.isRunning)
+        #expect(try await !client.isSignedIn())
+        _ = try await client.startLogin()
+        await client.cancelLogin()
+        #expect(await !client.isRunning)
+    }
+    #expect(await completion.next() == nil)
+    await client.shutdown()
+}
+
 @Test(.timeLimit(.minutes(1))) func failedSaveEndsTheMatchingBrowserAttempt() async throws {
     try await withClient("persist-failed") { client, _ in
         let login = try await client.startLogin()
