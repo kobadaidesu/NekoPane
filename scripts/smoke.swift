@@ -1,7 +1,7 @@
 import AppKit
 
 enum SmokeFailure: Error {
-    case requiresCleanRunner, launchTimedOut, quitFailed, hotKeyFailed, escapeFailed
+    case requiresCleanRunner, launchTimedOut, quitFailed, hotKeyFailed, escapeFailed, settingsFailed
 }
 
 @MainActor
@@ -15,16 +15,16 @@ func waitFor(_ condition: () -> Bool) -> Bool {
 }
 
 @MainActor
-func panelOnScreen(_ pid: pid_t) -> Bool? {
+func windowOnScreen(_ pid: pid_t, level: NSWindow.Level) -> Bool? {
     let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
     guard let windows = entries as? [[String: Any]], !windows.isEmpty else { return nil }
     return windows.contains { entry in
         guard entry[kCGWindowOwnerPID as String] as? Int32 == pid,
-              entry[kCGWindowLayer as String] as? Int == NSWindow.Level.floating.rawValue,
+              entry[kCGWindowLayer as String] as? Int == level.rawValue,
               let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
               let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
         else { return false }
-        return rect.width >= 390 && rect.height >= 64
+        return level == .normal ? rect.width >= 460 && rect.height >= 400 : rect.width >= 390 && rect.height >= 64
     }
 }
 
@@ -61,12 +61,22 @@ if CGPreflightPostEventAccess() {
     // The history store opens before the main thread registers global shortcuts.
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
     let pid = process.processIdentifier
-    guard process.isRunning, panelOnScreen(pid) == false else { throw SmokeFailure.hotKeyFailed }
+    guard process.isRunning, windowOnScreen(pid, level: .floating) == false else { throw SmokeFailure.hotKeyFailed }
     try press(49, flags: .maskAlternate)
-    guard waitFor({ panelOnScreen(pid) == true }) else { throw SmokeFailure.hotKeyFailed }
+    guard waitFor({ windowOnScreen(pid, level: .floating) == true }) else { throw SmokeFailure.hotKeyFailed }
     try press(53, flags: [], process: pid)
-    guard waitFor({ panelOnScreen(pid) == false }), process.isRunning else { throw SmokeFailure.escapeFailed }
+    guard waitFor({ windowOnScreen(pid, level: .floating) == false }), process.isRunning else {
+        throw SmokeFailure.escapeFailed
+    }
     print("The packaged app appeared on Option-Space and hid on Escape.")
+    guard windowOnScreen(pid, level: .normal) == false else { throw SmokeFailure.settingsFailed }
+    try press(49, flags: .maskAlternate)
+    guard waitFor({ windowOnScreen(pid, level: .floating) == true }) else { throw SmokeFailure.hotKeyFailed }
+    try press(43, flags: .maskCommand, process: pid)
+    guard waitFor({
+        windowOnScreen(pid, level: .normal) == true && windowOnScreen(pid, level: .floating) == false
+    }) else { throw SmokeFailure.settingsFailed }
+    print("Command-comma replaced the packaged panel with Settings.")
 } else {
     print("Event posting unavailable. Packaged hotkey check skipped.")
 }
