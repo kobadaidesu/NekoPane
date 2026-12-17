@@ -7,7 +7,7 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]),
         .target(name: "NekoCore", dependencies: ["CSQLite"]),
-        .testTarget(name: "NekoCoreTests", dependencies: ["NekoCore"])
+        .testTarget(name: "NekoCoreTests", dependencies: ["NekoCore", "CSQLite"])
     ]
 )
 

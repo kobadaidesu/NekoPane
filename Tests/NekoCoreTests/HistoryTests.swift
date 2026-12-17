@@ -1,3 +1,4 @@
+import CSQLite
 import Foundation
 import Testing
 @testable import NekoCore
@@ -32,6 +33,36 @@ private func withStore(_ run: (HistoryStore, URL) async throws -> Void) async th
         ])
         #expect(try await reopened.exchanges(in: id, scope: editor) == [first, next])
         #expect(try await reopened.exchanges(in: id, scope: browser).isEmpty)
+    }
+}
+
+@Test func aDamagedHistoryEntryDoesNotBlockOpeningOtherConversations() async throws {
+    try await withStore { store, path in
+        let first = UUID(), recent = UUID(), other = UUID()
+        let turn = Exchange(question: Question("Go"), answer: "defer", outcome: .complete)
+        try await store.save(turn, in: first, scope: editor, threadID: "original")
+        try await store.save(Exchange(question: Question("Read")), in: recent, scope: editor, threadID: "recent")
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        try #require(sqlite3_open_v2(path.path, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        let sql = """
+            INSERT INTO conversations (id, scope, title)
+            SELECT 'invalid', scope, title FROM conversations LIMIT 1
+            """
+        try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
+        try await store.save(Exchange(question: Question("Translate")), in: other, scope: browser, threadID: nil)
+        await #expect(throws: HistoryError.corrupt) { try await store.items(in: editor) }
+
+        let library = await ChatLibrary(store: store)
+        let latest = try #require(await library.open(.saved(editor)))
+        #expect(await latest.id == recent)
+        #expect(await latest.threadID == "recent")
+        let earlier = try #require(await library.open(.saved(editor), id: first))
+        #expect(await earlier.exchanges == [turn])
+        #expect(await earlier.threadID == "original")
+        #expect(await library.open(.saved(editor), id: other) == nil)
+        #expect(await library.current === earlier)
+        #expect(await !library.loadFailed)
     }
 }
 
