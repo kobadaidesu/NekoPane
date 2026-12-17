@@ -9,8 +9,8 @@ enum DiagnosticRun {
 
     static func recognizes(_ arguments: [String]) -> Bool {
         guard let mode = arguments.first else { return false }
-        return ["--screenshots", "--editor-probe", "--panel-performance", "--measure-idle", "--measure-with-codex",
-                "--measure-after-stream"].contains(mode)
+        return ["--screenshots", "--profile-scroll", "--editor-probe", "--panel-performance",
+                "--measure-idle", "--measure-with-codex", "--measure-after-stream"].contains(mode)
     }
 
     static func start(_ app: NekoDelegate, arguments: [String]) async {
@@ -22,6 +22,10 @@ enum DiagnosticRun {
             let output = URL(fileURLWithPath: arguments[1])
             switch arguments[0] {
             case "--screenshots": try await ScreenRun.run(app.controller, output: output)
+            case "--profile-scroll":
+                guard arguments.count == 3, let variant = ScrollProfile.Variant(rawValue: arguments[2])
+                else { throw Failure("Expected scroll variant") }
+                try await PanelPerformance.profile(controller: app.controller, output: output, variant: variant)
             case "--editor-probe": try await EditorProbe.run(app, output: output)
             case "--panel-performance": try await PanelPerformance.run(app.controller, output: output)
             default:

@@ -194,10 +194,20 @@ final class TranscriptView: NSView, NSTextViewDelegate {
 @MainActor
 private final class TranscriptTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
+        #if NEKOPANE_DIAGNOSTICS
+        if let sampler = ScrollProfile.active {
+            sampler.measure({ self.background(in: dirtyRect) }, { super.draw(dirtyRect) })
+            return
+        }
+        #endif
+        background(in: dirtyRect)
+        super.draw(dirtyRect)
+    }
+
+    private func background(in dirtyRect: NSRect) {
         if let manager = textLayoutManager, let range = manager.textViewportLayoutController.viewportRange {
             drawCodeBlocks(manager, start: range.location, clip: dirtyRect)
         }
-        super.draw(dirtyRect)
     }
 
     private func drawCodeBlocks(_ manager: NSTextLayoutManager, start: any NSTextLocation, clip: NSRect) {
@@ -212,6 +222,9 @@ private final class TranscriptTextView: NSTextView {
             block = .null
         }
         _ = manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
+            #if NEKOPANE_DIAGNOSTICS
+            ScrollProfile.active?.fragments += 1
+            #endif
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
             if frame.minY > clip.maxY + 12 { return false }
             guard let paragraph = fragment.textElement as? NSTextParagraph else { return true }
