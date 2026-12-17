@@ -33,6 +33,20 @@ struct DemoProvider: AnswerProvider {
     func forget(threadID: String) async {}
 }
 
+private struct OfflineAnswer: AnswerProvider {
+    let expected: String
+
+    func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
+        guard request.threadID == nil, !request.temporary, request.text == expected else {
+            throw ChatFailure.protocolError
+        }
+        throw ChatFailure.network
+    }
+
+    func interrupt(_ id: UUID) async {}
+    func forget(threadID: String) async {}
+}
+
 private struct CaptureError: Error, CustomStringConvertible {
     let description: String
     init(_ message: String) { description = message }
@@ -52,9 +66,9 @@ enum ScreenRun {
         let panel = controller.panel
         let pane = controller.pane
         let editor = pane.composer.editor
-        func key(_ code: UInt16, _ characters: String) throws {
+        func key(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) throws {
             guard let event = NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: panel.windowNumber, context: nil, characters: characters,
                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             ) else { throw CaptureError("Cannot create local key event") }
@@ -139,7 +153,73 @@ enum ScreenRun {
                 pane.transcript.displayedText == before && before.contains("登録した時点")
         }
         try await recorder.capture("restored", hold: 950)
+
+        try await verifyActions(controller, after: chat, recorder: recorder, key: key)
         try recorder.finish()
+    }
+
+    private static func verifyActions(
+        _ controller: PanelController, after chat: ChatSession, recorder: Recorder,
+        key: (UInt16, String, NSEvent.ModifierFlags) throws -> Void
+    ) async throws {
+        let panel = controller.panel
+        let pane = controller.pane
+        let editor = pane.composer.editor
+        try key(40, "k", .command)
+        guard pane.showingPalette, pane.palette.search.currentEditor() != nil else {
+            throw CaptureError("Command-K did not focus the search field")
+        }
+        try await recorder.capture("commands", hold: 0)
+        try key(53, "\u{1B}", [])
+        guard controller.visible, !pane.showingPalette, panel.firstResponder === editor else {
+            throw CaptureError("Escape closed the panel with the command palette open")
+        }
+        try key(35, "p", .command)
+        guard controller.pinned else { throw CaptureError("Command-P failed to pin") }
+        try key(35, "p", .command)
+        try key(45, "n", .command)
+        guard !controller.pinned, let draft = controller.session, draft !== chat,
+              draft.exchanges.isEmpty, pane.transcript.displayedText.isEmpty else {
+            throw CaptureError("New conversation retained the previous transcript")
+        }
+
+        let question = Question(
+            localized("Explain this function.", "この関数を説明して"),
+            selection: "func run() {\n    defer cleanup()\n    work()\n}")
+        draft.selection = question.selection
+        controller.show(draft)
+        editor.insertText(question.text, replacementRange: editor.selectedRange())
+        guard !pane.removeAttachment.isHidden, draft.draft == question.text else {
+            throw CaptureError("The attachment or question was lost before sending")
+        }
+        try await recorder.capture("attachment", hold: 0)
+        controller.provider = OfflineAnswer(expected: question.message)
+        try key(36, "\r", [])
+        try await wait("The offline fixture did not finish") { !draft.busy }
+        guard draft.phase == .failed(.network), draft.exchanges.count == 1,
+              draft.selection == nil, !pane.noticeAction.isHidden, pane.noticeAction.isEnabled else {
+            throw CaptureError("Missing network failure or retry action")
+        }
+        try await recorder.capture("offline", hold: 0)
+        pane.noticeAction.performClick(nil)
+        guard draft.selection == question.selection, editor.string == question.text,
+              draft.exchanges.count == 1, !draft.busy else {
+            throw CaptureError("Retry should restore an attached question for review")
+        }
+        try await recorder.capture("review", hold: 0)
+        try key(40, "k", .command)
+        guard let search = pane.palette.search.currentEditor() as? NSTextView else {
+            throw CaptureError("Could not type in the command palette")
+        }
+        let command = localized("Remove attachment", "添付を外す")
+        search.insertText(command, replacementRange: search.selectedRange())
+        try await wait("The command search lost its query") { pane.palette.search.stringValue == command }
+        try key(36, "\r", [])
+        guard controller.session === draft, draft.selection == nil, draft.exchanges.count == 1,
+              pane.removeAttachment.isHidden, editor.string == question.text,
+              panel.firstResponder === editor, !pane.showingPalette else {
+            throw CaptureError("Keyboard removal changed the question or sent another turn")
+        }
     }
 }
 
