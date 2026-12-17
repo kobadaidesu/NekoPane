@@ -1,0 +1,52 @@
+name: Panel
+
+on:
+  pull_request:
+    paths:
+      - 'Sources/**'
+      - Package.swift
+      - 'scripts/diagnostics.sh'
+      - '.github/workflows/panel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  experience:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build a release diagnostics executable
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          mkdir -p dist/evidence
+          panel=$(scripts/diagnostics.sh)
+          test -x "$panel"
+          echo "PANEL=$panel" >> "$GITHUB_ENV"
+      - name: Exercise a Go question and a follow-up
+        id: demo
+        run: '"$PANEL" --screenshots dist/evidence/demo -AppleLanguages "(ja)"'
+      - name: Measure panel latency and verify a 100,000-character reply
+        if: success() || steps.demo.outcome == 'failure'
+        env:
+          NEKOPANE_STRESS_CYCLES: '200'
+        run: |
+          "$PANEL" --panel-performance dist/evidence/panel.json
+          cat dist/evidence/panel.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: panel-evidence
+          path: dist/evidence
+          if-no-files-found: warn
+          retention-days: 14

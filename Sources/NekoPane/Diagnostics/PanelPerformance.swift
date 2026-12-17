@@ -1,0 +1,306 @@
+#if NEKOPANE_DIAGNOSTICS
+import AppKit
+import Darwin
+import NekoCore
+import QuartzCore
+
+/// Requires a running app, isolated defaults and a WindowServer session.
+@MainActor
+enum PanelPerformance {
+    private struct Failure: LocalizedError {
+        let message: String
+        init(_ message: String) { self.message = message }
+        var errorDescription: String? { message }
+    }
+
+    private struct Fixture: AnswerProvider {
+        let source: String
+        let code: String
+        let chunks: [String]
+
+        init() {
+            let fence = "```"
+            let head = "開始\n\n\(fence)swift\n"
+            let tail = "\n\(fence)\n\n終端\n"
+            // Distinct fixed-width lines catch skipped or reordered deltas.
+            func line(_ index: Int) -> String { "let v\(index + 1000) = 42  // 日本語 🐈\n" }
+            let width = line(0).count
+            let size = 100_000 - head.count - tail.count
+            let body = (0..<(size / width)).map(line).joined()
+                + String(repeating: "x", count: size % width)
+            code = body + "\n"
+            source = head + body + tail
+            let characters = Array(source)
+            chunks = stride(from: 0, to: characters.count, by: 256).map {
+                String(characters[$0..<min($0 + 256, characters.count)])
+            }
+        }
+
+        func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
+            for chunk in chunks { await emit(.delta(chunk)) }
+        }
+        func interrupt(_ id: UUID) async {}
+        func forget(threadID: String) async {}
+    }
+
+    static func renderAndHide(_ controller: PanelController) async throws -> Int {
+        controller.switchMode(.temporary)
+        _ = try await invoke(controller)
+        let fixture = Fixture()
+        guard let session = controller.session, let job = session.send(Question("Fixture"), via: fixture)
+        else { throw Failure("Could not start reply") }
+        await job.value
+        try await Task.sleep(for: .milliseconds(180))
+        flush(controller.panel)
+        guard !session.busy, session.lastAnswer == fixture.source else { throw Failure("Missing text") }
+        try verify(controller, fixture: fixture)
+        controller.hide(restore: false)
+        return fixture.source.count
+    }
+
+    static func run(_ controller: PanelController, output: URL) async throws {
+        guard !controller.visible, controller.session == nil else { throw Failure("Requires a clean diagnostics app") }
+        defer { controller.hide(restore: false) }
+        controller.switchMode(.temporary)
+        let process = ProcessInfo.processInfo
+        let cycles = Int(process.environment["NEKOPANE_STRESS_CYCLES"] ?? "100")
+        guard let cycles, (20...10_000).contains(cycles) else { throw Failure("Expected 20…10000 stress cycles") }
+        let toggles = try await warmInvokes(controller, cycles: cycles)
+        guard let screen = controller.panel.screen else { throw Failure("Panel is off screen") }
+        let fixture = Fixture()
+        guard fixture.source.count == 100_000, fixture.chunks.joined() == fixture.source else {
+            throw Failure("Invalid stream fixture")
+        }
+        let replay = try await replayTrials(controller, fixture: fixture)
+        let stream = try await appendTrial(controller, fixture: fixture)
+        let scrolling = try await scrollTrial(controller, fixture: fixture)
+        let report: [String: Any] = [
+            "os": process.operatingSystemVersionString, "logicalCPUs": process.activeProcessorCount,
+            "screenMaximumHz": screen.maximumFramesPerSecond, "backingScale": screen.backingScaleFactor,
+            "panelWidthPt": controller.panel.frame.width, "panelHeightPt": controller.panel.frame.height,
+            "sourceCharacters": fixture.source.count, "sourceUTF8Bytes": fixture.source.utf8.count,
+            "chunks": fixture.chunks.count, "warm": toggles, "reply": replay, "stream": stream,
+            "scroll": scrolling, "finalFootprintBytes": try footprint(),
+            "method": "Monotonic wall ms, nearest-rank percentiles. AppKit displayIfNeeded + CA flush measure client submission only. No scanout, FPS, hardware input or network timing.",
+        ]
+        let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: output, options: .atomic)
+    }
+
+    private static func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+    private static func ms(_ start: UInt64) -> Double { Double(now() - start) / 1e6 }
+
+    private static func summary(_ values: [Double]) -> [String: Any] {
+        let sorted = values.sorted()
+        func percentile(_ p: Double) -> Double { sorted[Int(ceil(p * Double(sorted.count))) - 1] }
+        return [
+            "n": values.count, "min": sorted[0], "p50": percentile(0.50), "p95": percentile(0.95),
+            "max": sorted[sorted.count - 1], "over8ms33": values.filter { $0 > 1000.0 / 120 }.count,
+            "over50ms": values.filter { $0 > 50 }.count,
+        ]
+    }
+
+    static func footprint() throws -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.stride)
+        let status = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard status == KERN_SUCCESS else { throw Failure("Cannot read TASK_VM_INFO") }
+        return info.phys_footprint
+    }
+
+    private static func flush(_ panel: NSPanel) {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    private static func invoke(_ controller: PanelController) async throws -> (key: Double, flush: Double) {
+        let panel = controller.panel
+        let editor = controller.pane.composer.editor
+        guard !controller.visible else { throw Failure("Panel did not hide") }
+        let start = now()
+        controller.invoke()
+        while !controller.visible || !panel.isKeyWindow || panel.firstResponder !== editor {
+            guard ms(start) < 3000 else { throw Failure("Panel did not acquire keyboard focus in 3s") }
+            await Task.yield()
+        }
+        let key = ms(start)
+        flush(panel)
+        let submitted = ms(start)
+        guard editor.window === panel, editor.isEditable, !editor.isHiddenOrHasHiddenAncestor,
+              !editor.visibleRect.isEmpty, panel.isKeyWindow else { throw Failure("Composer is unavailable") }
+        return (key, submitted)
+    }
+
+    private static func warmInvokes(_ controller: PanelController, cycles: Int) async throws -> [String: Any] {
+        for _ in 0..<5 {
+            _ = try await invoke(controller)
+            controller.hide(restore: false)
+        }
+        guard let session = controller.session else { throw Failure("Warmup did not open a session") }
+        var keys = [Double](), submissions = [Double]()
+        var bytes = [try footprint()]
+        let quarter = cycles / 4
+        for index in 1...cycles {
+            let sample = try await invoke(controller)
+            guard session === controller.session else { throw Failure("Warm context changed") }
+            keys.append(sample.key)
+            submissions.append(sample.flush)
+            controller.hide(restore: false)
+            await Task.yield()
+            if index == cycles || index == quarter || index == cycles / 2 || index == cycles - quarter {
+                bytes.append(try footprint())
+            }
+        }
+        return [
+            "warmupCycles": 5, "invokeToKeyEditorMs": summary(keys), "invokeToFlushMs": summary(submissions),
+            "firstQuarterFlushMs": summary(Array(submissions.prefix(quarter))),
+            "lastQuarterFlushMs": summary(Array(submissions.suffix(quarter))),
+            "footprintBytesByQuarter": bytes, "footprintDeltaBytes": Int64(bytes[4]) - Int64(bytes[0]),
+        ]
+    }
+
+    // Identical unpaced local streams through ChatSession, including production coalescing.
+    private static func replayTrials(_ controller: PanelController, fixture: Fixture) async throws -> [String: Any] {
+        _ = try await invoke(controller)
+        var visible = [Double](), hidden = [Double](), reopen = [Double]()
+        let view = controller.pane.transcript
+        for index in 0..<20 {
+            controller.perform(.newChat)
+            guard let session = controller.session,
+                  let job = session.send(Question("Fixture"), via: fixture) else { throw Failure("Send failed") }
+            let inBackground = index.isMultiple(of: 2)
+            if inBackground { controller.hide(restore: false) }
+            let initial = view.displayedText
+            let start = now()
+            await job.value
+            if !inBackground { flush(controller.panel) }
+            let elapsed = ms(start)
+            guard !session.busy, session.phase == .ready, session.lastAnswer == fixture.source else {
+                throw Failure("Incomplete local reply")
+            }
+            if inBackground {
+                guard !controller.visible, view.displayedText == initial else { throw Failure("Hidden UI changed") }
+                hidden.append(elapsed)
+                let sample = try await invoke(controller)
+                guard controller.session === session else { throw Failure("Replay session changed") }
+                reopen.append(sample.flush)
+            } else {
+                visible.append(elapsed)
+            }
+            // Keep the 140 ms panel expansion from overlapping the next trial.
+            try await Task.sleep(for: .milliseconds(180))
+            flush(controller.panel)
+            try verify(controller, fixture: fixture)
+        }
+        return [
+            "visibleDeltasThroughFlushMs": summary(visible), "hiddenDeltasThroughCompletionMs": summary(hidden),
+            "replayInvokeToFlushMs": summary(reopen), "unchangedWhileHidden": true,
+        ]
+    }
+
+    // Isolate each actual insert and layout from the timer that coalesces live replies.
+    private static func appendTrial(_ controller: PanelController, fixture: Fixture) async throws -> [String: Any] {
+        let view = controller.pane.transcript
+        view.reset()
+        view.beginTurn(question: "Fixture")
+        controller.resize()
+        flush(controller.panel)
+        var inserts = [Double](), submissions = [Double]()
+        var layout = [Double](), drawing = [Double](), commits = [Double]()
+        for (index, chunk) in fixture.chunks.enumerated() {
+            autoreleasepool {
+                let start = now()
+                view.append(chunk)
+                if index == fixture.chunks.count - 1 { view.finish() }
+                let inserted = ms(start)
+                controller.resize()
+                controller.panel.contentView?.layoutSubtreeIfNeeded()
+                let laidOut = ms(start)
+                controller.panel.displayIfNeeded()
+                let drawn = ms(start)
+                CATransaction.flush()
+                let submitted = ms(start)
+                inserts.append(inserted)
+                layout.append(laidOut - inserted)
+                drawing.append(drawn - laidOut)
+                commits.append(submitted - drawn)
+                submissions.append(submitted)
+            }
+            await Task.yield()
+        }
+        try verify(controller, fixture: fixture)
+        return [
+            "appendMs": summary(inserts), "appendResizeFlushMs": summary(submissions),
+            "resizeAndLayoutMs": summary(layout), "displayMs": summary(drawing), "commitMs": summary(commits),
+            "chunkCharactersMax": 256, "codeRoundTrip": true, "endMarkerVisible": true,
+        ]
+    }
+
+    private static func document(_ view: TranscriptView) throws -> (NSScrollView, NSTextView) {
+        guard let scroll = view.subviews.compactMap({ $0 as? NSScrollView }).first,
+              let text = scroll.documentView as? NSTextView, text.textLayoutManager != nil,
+              !text.isHiddenOrHasHiddenAncestor, !text.visibleRect.isEmpty else {
+            throw Failure("Expected a visible TextKit 2 document")
+        }
+        return (scroll, text)
+    }
+
+    private static func verify(_ controller: PanelController, fixture: Fixture) throws {
+        let view = controller.pane.transcript
+        let (_, text) = try document(view)
+        let string = view.displayedText as NSString
+        let header = string.range(of: "swift")
+        let end = string.range(of: "終端")
+        guard header.location != NSNotFound, view.code(at: header.location) == fixture.code,
+              end.location != NSNotFound, end.location > header.location else {
+            throw Failure("Truncated or corrupted Markdown")
+        }
+        let marker = text.firstRect(forCharacterRange: end, actualRange: nil)
+        let viewport = controller.panel.convertToScreen(text.convert(text.visibleRect, to: nil))
+        guard !marker.isEmpty, viewport.insetBy(dx: -1, dy: -1).contains(marker) else {
+            throw Failure("Last line clipped. Marker \(marker) viewport \(viewport)")
+        }
+    }
+
+    private static func scrollTrial(_ controller: PanelController, fixture: Fixture) async throws -> [String: Any] {
+        let view = controller.pane.transcript
+        let (scroll, _) = try document(view)
+        let clip = scroll.contentView
+        var costs = [Double](), move = [Double](), display = [Double](), commit = [Double]()
+        for step in 0...120 {
+            let y = CGFloat(min(step, 120 - step)) * 48
+            let start = now()
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            controller.panel.contentView?.layoutSubtreeIfNeeded()
+            let moved = ms(start)
+            controller.panel.displayIfNeeded()
+            let drawn = ms(start)
+            CATransaction.flush()
+            let elapsed = ms(start)
+            guard abs(scroll.documentVisibleRect.minY - y) < 2 else { throw Failure("Scroll did not move to \(y)") }
+            if step > 0 {
+                costs.append(elapsed)
+                move.append(moved)
+                display.append(drawn - moved)
+                commit.append(elapsed - drawn)
+            }
+            await Task.yield()
+        }
+        let start = now()
+        view.scrollToEnd()
+        flush(controller.panel)
+        let jump = ms(start)
+        try verify(controller, fixture: fixture)
+        return [
+            "programmatic48ptToFlushMs": summary(costs), "jumpToEndMs": jump,
+            "moveAndLayoutMs": summary(move), "displayMs": summary(display), "commitMs": summary(commit),
+        ]
+    }
+}
+#endif

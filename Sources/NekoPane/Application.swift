@@ -47,7 +47,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if DiagnosticRun.recognizes(arguments) {
             diagnostics = true
             directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            defaults = UserDefaults(suiteName: "NekoPane.Tests." + UUID().uuidString)!
+            defaults = UserDefaults(suiteName: "NekoPane.Tests." + directory.lastPathComponent)!
         }
         #endif
         guard let directory else { fatalLaunch(); return }
