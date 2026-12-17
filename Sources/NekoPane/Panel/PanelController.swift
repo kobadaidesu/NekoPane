@@ -605,10 +605,10 @@ private extension PanelController {
             Task { [self] in
                 do {
                     try await library.deleteCurrent(ifMatching: session, via: provider)
-                    guard visible, session.id == shownSessionID, library.current == nil else { return }
+                    guard visible, !opening, session.id == shownSessionID, library.current == nil else { return }
                     show(library.newChat(in: session.context))
                 } catch {
-                    if visible, self.session === session { storageWarning() }
+                    if visible, !opening, self.session === session { storageWarning() }
                 }
             }
         }
