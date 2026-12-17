@@ -44,6 +44,11 @@ jobs:
           panel=$(scripts/diagnostics.sh)
           test -x "$panel"
           echo "PANEL=$panel" >> "$GITHUB_ENV"
+      - name: Compare two sets of ten large answers with allocation logging
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          set -o pipefail
+          python3 Benchmarks/leaks.py "$PANEL" | tee dist/evidence/leaks.json
       - name: Exercise a Go question and a follow-up
         id: demo
         run: '"$PANEL" --screenshots dist/evidence/demo -AppleLanguages "(ja)"'
@@ -62,11 +67,6 @@ jobs:
         run: |
           Benchmarks/style.sh > dist/evidence/style.txt
           cat dist/evidence/style.txt
-      - name: Check for new leaks across ten more large answers
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        run: |
-          set -o pipefail
-          python3 Benchmarks/leaks.py "$PANEL" | tee dist/evidence/leaks.json
       - name: Locate a pinned native Codex executable
         if: "!cancelled() && steps.build.outcome == 'success'"
         id: codex

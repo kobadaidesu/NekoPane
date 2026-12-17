@@ -86,11 +86,13 @@ enum DiagnosticRun {
             characters = try await PanelPerformance.renderAndHide(app.controller)
         case "--measure-leaks":
             characters = try await PanelPerformance.renderAndHide(app.controller)
-            try writeMarker(marker.appendingPathExtension("warm"), characters: characters)
-            let next = await Task.detached { FileHandle.standardInput.readData(ofLength: 1) }.value
-            guard next == Data([1]) else { throw Failure("Missing allocation baseline") }
-            for _ in 0..<10 {
-                characters += try await PanelPerformance.renderAndHide(app.controller)
+            for checkpoint in ["warm", "second"] {
+                try writeMarker(marker.appendingPathExtension(checkpoint), characters: characters)
+                let next = await Task.detached { FileHandle.standardInput.readData(ofLength: 1) }.value
+                guard next == Data([1]) else { throw Failure("Missing allocation baseline") }
+                for _ in 0..<10 {
+                    characters += try await PanelPerformance.renderAndHide(app.controller)
+                }
             }
         default: throw Failure("Unknown measurement")
         }
