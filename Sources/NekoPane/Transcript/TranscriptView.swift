@@ -1,0 +1,232 @@
+import AppKit
+import NekoCore
+
+@MainActor
+final class TranscriptView: NSView, NSTextViewDelegate {
+    private let scroll = NSScrollView()
+    private let text = TranscriptTextView(usingTextLayoutManager: true)
+    private var stream = MarkdownStream()
+    private var answerStart = 0
+    private var previewStart = 0
+    private var codeGroup: String?
+    private var follow = true
+    private var changingLayout = false
+    private var cappedSize: NSSize?
+
+    var displayedText: String { text.string }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.frame = bounds
+        scroll.autoresizingMask = [.width, .height]
+        addSubview(scroll)
+
+        text.frame = scroll.contentView.bounds
+        text.minSize = .zero
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.autoresizingMask = .width
+        text.textContainerInset = TranscriptStyle.margin
+        text.textContainer?.heightTracksTextView = false
+        text.textContainer?.widthTracksTextView = true
+        text.textContainer?.lineFragmentPadding = 0
+        text.drawsBackground = false
+        text.isEditable = false
+        text.isSelectable = true
+        text.isRichText = true
+        text.allowsUndo = false
+        text.delegate = self
+        text.setAccessibilityLabel(TranscriptStyle.japanese ? "会話" : "Conversation")
+        scroll.documentView = text
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification,
+            object: scroll.contentView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func reset() {
+        stream = MarkdownStream()
+        codeGroup = nil
+        answerStart = 0
+        previewStart = 0
+        cappedSize = nil
+        follow = true
+        replaceTail(from: 0, with: NSAttributedString(string: ""))
+        text.setSelectedRange(NSRange(location: 0, length: 0))
+    }
+
+    func beginTurn(question: String) {
+        finish()
+        follow = true
+        let start = text.textStorage?.length ?? 0
+        let prompt = TranscriptStyle.question(question, first: start == 0)
+        replaceTail(from: start, with: prompt)
+        answerStart = start + prompt.length
+        previewStart = answerStart
+    }
+
+    func append(_ chunk: String) {
+        guard !chunk.isEmpty else { return }
+        apply(stream.append(chunk))
+    }
+
+    func finish() {
+        apply(stream.finish())
+        codeGroup = nil
+    }
+
+    func replaceAnswer(_ value: String) {
+        stream = MarkdownStream()
+        codeGroup = nil
+        previewStart = answerStart
+        cappedSize = nil
+        apply(stream.append(value))
+    }
+
+    func preferredHeight(width: CGFloat, limit: CGFloat) -> CGFloat {
+        guard width > 0, limit > 0, let storage = text.textStorage, storage.length > 0 else { return 0 }
+        let size = NSSize(width: width, height: limit)
+        if size == cappedSize { return limit }
+        changingLayout = true
+        defer { changingLayout = false }
+        if text.frame.width != width {
+            text.setFrameSize(NSSize(width: width, height: text.frame.height))
+        }
+        guard let manager = text.textLayoutManager else { return min(limit, text.frame.height) }
+        manager.ensureLayout(for: CGRect(origin: .zero, size: size))
+        let measured = ceil(manager.usageBoundsForTextContainer.maxY) + 2 * TranscriptStyle.margin.height
+        cappedSize = measured >= limit ? size : nil
+        return min(measured, limit)
+    }
+
+    func scrollToEnd() {
+        follow = true
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    override func layout() {
+        changingLayout = true
+        defer { changingLayout = false }
+        super.layout()
+        guard follow, bounds.height > 0, let count = text.textStorage?.length, count > 0 else { return }
+        text.scrollRangeToVisible(NSRange(location: count, length: 0))
+    }
+
+    @objc private func scrolled() {
+        guard !changingLayout else { return }
+        follow = text.bounds.maxY - scroll.documentVisibleRect.maxY <= 8
+    }
+
+    private func apply(_ change: MarkdownChange) {
+        guard let storage = text.textStorage else { return }
+        switch change {
+        case .extend(let suffix):
+            replaceTail(from: storage.length, with: TranscriptStyle.extensionText(suffix, group: codeGroup))
+        case .render(let complete, let preview):
+            let start = previewStart
+            if complete.isEmpty && preview == nil && start == storage.length { return }
+            let batch = NSMutableAttributedString(string: "")
+            for line in complete {
+                TranscriptStyle.append(line, to: batch, group: &codeGroup, sealed: true)
+            }
+            previewStart = start + batch.length
+            if let preview {
+                var transientGroup = codeGroup
+                TranscriptStyle.append(preview, to: batch, group: &transientGroup, sealed: false)
+            }
+            replaceTail(from: start, with: batch)
+        }
+    }
+
+    private func replaceTail(from offset: Int, with content: NSAttributedString) {
+        guard let storage = text.textStorage else { return }
+        let origin = scroll.contentView.bounds.origin
+        changingLayout = true
+        defer { changingLayout = false }
+        let range = NSRange(location: offset, length: storage.length - offset)
+        storage.replaceCharacters(in: range, with: content)
+        if follow {
+            needsLayout = true
+        } else if scroll.contentView.bounds.origin != origin {
+            scroll.contentView.scroll(to: origin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+
+    func code(at index: Int) -> String? {
+        guard let storage = text.textStorage, index >= 0, index < storage.length else { return nil }
+        var block = NSRange()
+        guard
+            storage.attribute(
+                TranscriptStyle.codeGroup, at: index, longestEffectiveRange: &block,
+                in: NSRange(location: 0, length: storage.length)) != nil
+        else { return nil }
+        let source = storage.mutableString
+        let first = NSMaxRange(source.lineRange(for: NSRange(location: block.location, length: 0)))
+        guard first < NSMaxRange(block) else { return nil }
+        return source.substring(with: NSRange(location: first, length: NSMaxRange(block) - first))
+    }
+
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
+        guard let storage = textView.textStorage, index >= 0, index < storage.length else { return true }
+        if let body = code(at: index) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(body, forType: .string)
+        } else if let value = storage.attribute(.link, at: index, effectiveRange: nil) as? String,
+            let url = URL(string: value), url.scheme == "https" || url.scheme == "http"
+        {
+            NSWorkspace.shared.open(url)
+        }
+        return true
+    }
+}
+
+@MainActor
+private final class TranscriptTextView: NSTextView {
+    override func draw(_ dirtyRect: NSRect) {
+        if let manager = textLayoutManager, let range = manager.textViewportLayoutController.viewportRange {
+            drawCodeBlocks(manager, start: range.location, clip: dirtyRect)
+        }
+        super.draw(dirtyRect)
+    }
+
+    private func drawCodeBlocks(_ manager: NSTextLayoutManager, start: any NSTextLocation, clip: NSRect) {
+        let origin = textContainerOrigin
+        let width = max(1, bounds.width - 2 * origin.x)
+        var block = CGRect.null
+        var active: String?
+        func fill() {
+            guard !block.isNull else { return }
+            NSColor.labelColor.withAlphaComponent(0.055).setFill()
+            NSBezierPath(roundedRect: block.insetBy(dx: 0, dy: -3), xRadius: 8, yRadius: 8).fill()
+            block = .null
+        }
+        _ = manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
+            let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
+            if frame.minY > clip.maxY + 12 { return false }
+            guard let paragraph = fragment.textElement as? NSTextParagraph else { return true }
+            let line = paragraph.attributedString
+            let group =
+                line.length == 0
+                ? nil : line.attribute(TranscriptStyle.codeGroup, at: 0, effectiveRange: nil) as? String
+            if group != active {
+                fill()
+                active = group
+            }
+            if group != nil {
+                block = block.union(CGRect(x: origin.x, y: frame.minY, width: width, height: frame.height))
+            }
+            return true
+        }
+        fill()
+    }
+}

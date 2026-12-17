@@ -1,0 +1,76 @@
+import AppKit
+import Testing
+
+@testable import NekoPaneKit
+
+@MainActor
+@Suite(.serialized)
+struct TranscriptTests {
+    private func makeView() -> TranscriptView {
+        _ = NSApplication.shared
+        return TranscriptView(frame: NSRect(x: 0, y: 0, width: 520, height: 220))
+    }
+
+    @Test func unfinishedTextAndFinalReplacementBelongToTheLastQuestion() {
+        let transcript = makeView()
+        transcript.beginTurn(question: "What runs first?")
+        transcript.append("**Return**.")
+        transcript.finish()
+        transcript.beginTurn(question: "日本語で")
+        transcript.append("仮の")
+        transcript.append("返答")
+        let partial = transcript.displayedText
+        #expect(partial.contains("仮の返答"))
+        transcript.replaceAnswer("関数が戻る直前に `defer` を実行します。")
+        transcript.finish()
+        let result = transcript.displayedText
+        #expect(result.contains("What runs first?\nReturn.\n日本語で\n"))
+        #expect(!result.contains("仮の"))
+        #expect(result.contains("関数が戻る直前に defer を実行します。"))
+        transcript.reset()
+        #expect(transcript.displayedText.isEmpty)
+        #expect(transcript.preferredHeight(width: 520, limit: 220) == 0)
+    }
+
+    @Test func copyIncludesOnlyTheSelectedBlockAndPreservesIndentation() {
+        let transcript = makeView()
+        transcript.beginTurn(question: "🐈")
+        transcript.append("```go\n  defer f(\"一\")\n```\n\n`")
+        transcript.append("``swift\nprint(\"二\")")
+        transcript.finish()
+        let visible = transcript.displayedText as NSString
+        let first = visible.range(of: "go").location
+        let second = visible.range(of: "swift").location
+        #expect(transcript.code(at: first) == "  defer f(\"一\")\n")
+        #expect(transcript.code(at: second) == "print(\"二\")\n")
+        #expect(transcript.code(at: 0) == nil)
+    }
+
+    @Test func readingEarlierTextDisablesForcedScrollDuringGeneration() throws {
+        let transcript = makeView()
+        let window = NSWindow(
+            contentRect: transcript.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = transcript
+        transcript.beginTurn(question: "Long answer")
+        let initial = transcript.preferredHeight(width: 520, limit: 220)
+        #expect(initial > 0 && initial < 220)
+        transcript.append(String(repeating: "本文とサンプルコードを確認してください。\n", count: 5_000))
+        #expect(transcript.preferredHeight(width: 520, limit: 220) == 220)
+        transcript.scrollToEnd()
+        let scroll = try #require(transcript.subviews.compactMap { $0 as? NSScrollView }.first)
+        let document = try #require(scroll.documentView as? NSTextView)
+        #expect(document.textLayoutManager != nil)
+        #expect(document.isSelectable)
+        #expect(scroll.documentVisibleRect.minY > 0)
+
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let before = scroll.documentVisibleRect.minY
+        transcript.append("最終行")
+        transcript.finish()
+        transcript.layoutSubtreeIfNeeded()
+        #expect(abs(scroll.documentVisibleRect.minY - before) < 1)
+        #expect(transcript.displayedText.hasSuffix("最終行\n"))
+        window.contentView = nil
+    }
+}

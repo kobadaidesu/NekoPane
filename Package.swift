@@ -10,3 +10,10 @@ let package = Package(
         .testTarget(name: "NekoCoreTests", dependencies: ["NekoCore"])
     ]
 )
+
+#if os(macOS)
+package.targets += [
+    .target(name: "NekoPaneKit", dependencies: ["NekoCore"], path: "Sources/NekoPane"),
+    .testTarget(name: "NekoPaneTests", dependencies: ["NekoPaneKit", "NekoCore"])
+]
+#endif
