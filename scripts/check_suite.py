@@ -21,7 +21,11 @@ def verify(folder, listing, native):
 
     completed, skipped = Counter(), set()
     for file in folder.glob("*.xml"):
-        for case in ET.parse(file).iter("testcase"):
+        try:
+            report = ET.parse(file)
+        except ET.ParseError as error:
+            raise RuntimeError(f"Incomplete report {file.name}. The test process may have exited early.") from error
+        for case in report.iter("testcase"):
             name = case.attrib["classname"] + "." + case.attrib["name"]
             if case.find("failure") is not None or case.find("error") is not None:
                 raise RuntimeError(f"Failed test {name}")

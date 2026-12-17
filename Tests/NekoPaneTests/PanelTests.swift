@@ -138,6 +138,12 @@ struct PanelTests {
     }
 
     @Test func retryRestoresASelectionForReviewAndOnlySendCanSubmitIt() async throws {
+        atexit {
+            FileHandle.standardError.write(Data((Thread.callStackSymbols.joined(separator: "\n") + "\n").utf8))
+        }
+        func checkpoint(_ step: String) { FileHandle.standardError.write(Data(("Retry checkpoint " + step + "\n").utf8)) }
+        defer { checkpoint("end") }
+        checkpoint("0 NSApplication.shared")
         _ = NSApplication.shared
         let name = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
@@ -147,21 +153,25 @@ struct PanelTests {
             try? FileManager.default.removeItem(at: file)
         }
         let question = Question("翻訳して", selection: "  This is the first line.\n次の行 🐈\n")
+        checkpoint("9 try HistoryStore")
         let store = try HistoryStore(url: file)
         try await store.save(Exchange(question: question, outcome: .failed),
                              in: UUID(), scope: .global, threadID: nil)
         let library = ChatLibrary(store: try HistoryStore(url: file))
+        checkpoint("13 await library.open")
         let restored = await library.open(.saved(.global))
         let session = try #require(restored)
         let provider = ScriptedAnswer()
         let controller = PanelController(library: library, provider: provider,
                                          shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
         let screen = try #require(NSScreen.main)
+        checkpoint("19 controller.open")
         controller.open(session, screen: screen)
         defer { controller.hide() }
         let panel = controller.panel
         let view = controller.pane
         let editor = view.composer.editor
+        checkpoint("24 view.retry.performClick")
         view.retry.performClick(nil)
         try #require(!session.busy && session.exchanges.count == 1)
         #expect(await provider.questions.isEmpty)
@@ -171,33 +181,49 @@ struct PanelTests {
         let preview = try #require(previews.first)
         #expect(preview.string == question.selection && !preview.isHiddenOrHasHiddenAncestor)
         #expect(!preview.isEditable && panel.firstResponder === editor)
+        checkpoint("33 try key")
         try key(36, "\r", panel)
         try #require(session.busy)
+        checkpoint("35 await provider.waitForFirst")
         await provider.waitForFirst()
+        checkpoint("36 await provider.fail")
         await provider.fail()
+        checkpoint("37 while session.busy { await Task.yield")
         while session.busy { await Task.yield() }
         #expect(await provider.questions == [question.message])
         try #require(!view.noticeAction.isHidden)
+        checkpoint("40 view.noticeAction.performClick")
         view.noticeAction.performClick(nil)
         try #require(!session.busy && session.exchanges.count == 2)
         #expect(editor.string == question.text && preview.string == question.selection)
+        checkpoint("43 try key")
         try key(40, "k", panel, flags: .command)
+        checkpoint("44 try #require")
         let search = try #require(view.palette.search.currentEditor() as? NSTextView)
+        checkpoint("45 search.insertText")
         search.insertText(localized("Remove attachment", "添付を外す"), replacementRange: search.selectedRange())
+        checkpoint("46 try key")
         try key(36, "\r", panel)
         try #require(!view.showingPalette && session.selection == nil)
         #expect(preview.string.isEmpty && preview.isHiddenOrHasHiddenAncestor)
         #expect(panel.firstResponder === editor && editor.string == question.text)
+        checkpoint("50 try key")
         try key(36, "\r", panel)
+        checkpoint("51 while session.busy { await Task.yield")
         while session.busy { await Task.yield() }
+        checkpoint("52 view.retry.performClick")
         view.retry.performClick(nil)
+        checkpoint("53 while session.busy { await Task.yield")
         while session.busy { await Task.yield() }
         #expect(await provider.questions == [question.message, question.text, question.text])
+        checkpoint("55 editor.setMarkedText")
         editor.setMarkedText("へんかん", selectedRange: NSRange(location: 0, length: 4),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
         try #require(editor.hasMarkedText())
+        checkpoint("58 view.retry.invoke?")
         view.retry.invoke?()
         #expect(editor.hasMarkedText() && editor.string == "へんかん")
+        checkpoint("60 editor.unmarkText")
         editor.unmarkText()
         #expect(session.exchanges.count == 4)
     }

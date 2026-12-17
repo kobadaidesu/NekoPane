@@ -31,6 +31,11 @@ jobs:
         run: scripts/ci-codex.sh
       - name: Match every Swift test to a completed result
         run: python3 scripts/check_suite.py
+      - name: Isolate incomplete panel cases
+        if: failure()
+        run: |
+          swift test --skip-build --filter retryRestores
+          swift test --skip-build --filter compositionStays
       - name: Exercise Codex with a local provider
         run: |
           python3 scripts/probe_codex.py
