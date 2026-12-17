@@ -65,7 +65,7 @@ In [a second steady-state study](https://github.com/kobadaidesu/NekoPane/actions
 
 All 11 combined samples stayed below 0.5% CPU. The same [33-launch dataset](measurements/steady-pair.tsv) included two groups with no child. With just the menu, CPU was 0.095 / 0.198% and footprint was 10.59 / 10.60 MB. After hiding the answer, CPU was 0.199 / 0.284% and footprint was 31.25 / 32.74 MB. No process yielded a usable energy delta.
 
-For comparison, the following process snapshots include the first ten seconds after readiness. They measure resident mappings (RSS) and use the coarser CPU counters described above.
+For comparison, the following process snapshots cover ten seconds starting two seconds after readiness. They measure resident mappings (RSS) and use the coarser CPU counters described above.
 
 | Trial, 11 each | Codex RSS (MB) | Codex CPU (%) | Tree RSS (MB) | Tree CPU (%) |
 | --- | ---: | ---: | ---: | ---: |

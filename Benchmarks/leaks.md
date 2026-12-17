@@ -52,3 +52,9 @@ Two other processes used a plain text view in a scroll view. They replaced the e
 | Ensure layout of the entire document, then request the end range | 67 | 2,144 |
 
 The first process failed to signal readiness. It supplied no usable count. The second was the only method that completed with zero new findings. The [measurement table](../docs/measurements/allocations.tsv) retains the initial counts as well as the differences. Empty results carry an explicit `invalid` label.
+
+### A second workload exposed a missing line
+
+The [first clip-view implementation](https://github.com/kobadaidesu/NekoPane/actions/runs/50058362432) passed both differential scans on the code fixture. It still [failed a different test](https://github.com/kobadaidesu/NekoPane/actions/runs/50058362405) with 5,000 Japanese paragraphs. A string ending in an emoji without a trailing newline, resuming with End, and finishing the answer all produced an empty rectangle for the last marker.
+
+[Checking after 80 ms](https://github.com/kobadaidesu/NekoPane/actions/runs/50058962979) exposed gaps of 66, 66 and 55 points between the viewport and the actual document bottom. Waiting left all three gaps unchanged. The old range request then moved the viewport to the bottom in each case. A complete answer in memory and a positive scroll position were insufficient evidence of a visible last line.
