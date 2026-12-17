@@ -188,6 +188,29 @@ struct ChatSessionTests {
         #expect(await library.open(web)?.draft == "Translate this")
     }
 
+    @Test func returningAfterEvictionRestoresTheSelectedChatEvenIfAnotherIsNewer() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = try HistoryStore(url: path)
+        let first = UUID(), recent = UUID()
+        let older = Exchange(question: Question("Why defer?"), answer: "Cleanup", outcome: .complete)
+        try await store.save(older, in: first, scope: .app("editor"), threadID: "go")
+        try await store.save(Exchange(question: Question("New topic")), in: recent, scope: .app("editor"), threadID: nil)
+
+        let library = ChatLibrary(store: store)
+        #expect(await library.open(code)?.id == recent)
+        let selected = try #require(await library.open(code, id: first))
+        for index in 1...8 {
+            await library.open(.saved(.app("other.\(index)")))
+            library.trim(via: provider)
+        }
+        let restored = try #require(await library.open(code))
+        #expect(restored !== selected)
+        #expect(restored.id == first)
+        #expect(restored.threadID == "go")
+        #expect(restored.exchanges == [older])
+    }
+
     @Test func aNewConversationCannotReopenAnOldThreadAfterCacheEviction() async throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: path) }
