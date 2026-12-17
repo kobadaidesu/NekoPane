@@ -35,6 +35,7 @@ jobs:
         run: |
           python3 scripts/probe_codex.py
           python3 scripts/test_codex_behavior.py
+          python3 scripts/test_ephemeral_login.py
           python3 scripts/test_codex_client.py --codex "$NEKOPANE_TEST_CODEX"
           python3 scripts/test_codex_client.py --panel --codex "$NEKOPANE_TEST_CODEX"
       - run: swift build -c release

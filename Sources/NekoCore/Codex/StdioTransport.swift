@@ -21,7 +21,7 @@ final class StdioTransport: Sendable {
         process.executableURL = executable
         process.currentDirectoryURL = profile.workspace
         process.environment = profile.environment(for: executable)
-        process.arguments = CodexProfile.arguments
+        process.arguments = profile.arguments
         process.standardInput = child
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
