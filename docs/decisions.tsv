@@ -2,3 +2,4 @@ ts	phase	decision	why	evidence	result
 2026-12-17T09:39:39Z	0	Build a Swift package for macOS 14 and later	Exercise local code on Linux and the native app on Apple hardware	https://github.com/kobadaidesu/NekoPane/pull/1	CI and review passed
 2026-12-17T09:39:39Z	0	Use separate persistent scopes and disposable sessions	Missing app identifiers cannot share a storage key	Tests/NekoCoreTests/ContextTests.swift	3 tests passed
 2026-12-17T09:41:26Z	2	Write on send and completion in a single SQLite actor	Keep disk I/O away from token delivery and mark unfinished turns on reopen	Tests/NekoCoreTests/HistoryTests.swift	7 tests passed including 100k characters
+2026-12-17T09:45:27Z	2	Resolve navigation across SQLite history and pending drafts	Moving back then forward lost the unsent draft in a regression test	Tests/NekoCoreTests/ChatSessionTests.swift	16 tests passed
