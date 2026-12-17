@@ -1,0 +1,55 @@
+name: Idle and stability
+
+on:
+  pull_request:
+    paths:
+      - 'Benchmarks/resources.py'
+      - '.github/workflows/resources.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: resources-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: scripts/ci-codex.sh
+      - name: Build and record the environment
+        id: build
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          swift --version
+          python3 --version
+          mkdir -p dist/metrics
+          panel=$(scripts/diagnostics.sh)
+          test -x "$panel"
+          echo "PANEL=$panel" >> "$GITHUB_ENV"
+      - name: Sample 33 new processes over ten seconds each
+        run: |
+          python3 Benchmarks/resources.py "$PANEL" --codex "$NEKOPANE_TEST_CODEX" \
+            --after-stream --runs 11 --settle 2 --seconds 10 --output dist/metrics/resources.json
+      - name: Inspect footprint and latency across 2,000 invocations
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          NEKOPANE_STRESS_CYCLES: '2000'
+        run: |
+          "$PANEL" --panel-performance dist/metrics/stability.json
+          cat dist/metrics/stability.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: process-metrics
+          path: dist/metrics
+          if-no-files-found: warn
+          retention-days: 14
