@@ -32,6 +32,7 @@ final class CommandPalette: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("action"))
         column.resizingMask = .autoresizingMask
         list.addTableColumn(column)
+        list.setAccessibilityLabel(localized("Search results", "検索結果"))
         list.headerView = nil
         list.rowHeight = 32
         list.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle

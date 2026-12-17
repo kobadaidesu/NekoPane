@@ -74,6 +74,56 @@ struct TranscriptTests {
         window.contentView = nil
     }
 
+    @Test func codeTintTracksTheVisibleRowsAcrossDistantJumps() throws {
+        let view = makeView()
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height + 80))
+        let window = NSWindow(contentRect: host.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        view.setFrameOrigin(NSPoint(x: 0, y: 40))
+        host.addSubview(view)
+        window.appearance = NSAppearance(named: .aqua)
+        window.orderFront(nil)
+        defer { window.close() }
+        let prose = String(repeating: "short line\n", count: 350)
+        let source = String(repeating: "let word = 42\n", count: 5_000)
+        let fence = String(repeating: "`", count: 3)
+        view.beginTurn(question: "Read the code")
+        view.append(prose + fence + "swift\n" + source + fence + "\n" + prose)
+        view.finish()
+        view.scrollToEnd()
+        let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+        let text = try #require(scroll.documentView as? NSTextView)
+        func pixel(at fraction: CGFloat) throws -> NSColor {
+            let y = (text.bounds.height - scroll.bounds.height) * fraction
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            view.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            let x = image.pixelsWide * 4 / 5
+            for edge in [38, 262] {
+                let outside = try #require(image.colorAt(x: x, y: image.pixelsHigh * edge / 300))
+                let edgeColor = try #require(outside.usingColorSpace(.sRGB))
+                #expect(ink(edgeColor) < 0.015)
+            }
+            let color = try #require(image.colorAt(x: x, y: image.pixelsHigh / 2))
+            return try #require(color.usingColorSpace(.sRGB))
+        }
+        func ink(_ color: NSColor) -> CGFloat {
+            (1 - color.redComponent) * color.alphaComponent
+        }
+        let before = try pixel(at: 0)
+        let middle = try pixel(at: 0.5)
+        let after = try pixel(at: 1)
+        let restored = try pixel(at: 0.65)
+        #expect(ink(middle) > ink(before) + 0.015)
+        #expect(ink(restored) > ink(after) + 0.015)
+        #expect(view.code(at: (view.displayedText as NSString).range(of: "let word").location) == source)
+        #expect(text.isSelectable && text.textLayoutManager != nil)
+    }
+
     @Test func syntaxHasReadableContrastInBothAppearances() throws {
         let transcript = makeView()
         transcript.beginTurn(question: "Sample")
