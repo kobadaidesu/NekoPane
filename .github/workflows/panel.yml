@@ -9,6 +9,8 @@ on:
       - 'scripts/test_vscode.py'
       - 'scripts/test_full_screen.py'
       - 'scripts/profile_scroll.py'
+      - 'Benchmarks/StyleBenchmark.swift'
+      - 'Benchmarks/style.sh'
       - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
@@ -51,6 +53,11 @@ jobs:
       - name: Compare styled scrolling with two controls
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/profile_scroll.py "$PANEL" dist/evidence
+      - name: Compare row and block styling in the same AppKit process
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          Benchmarks/style.sh > dist/evidence/style.txt
+          cat dist/evidence/style.txt
       - name: Verify VS Code focus and selection across two invocations
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing

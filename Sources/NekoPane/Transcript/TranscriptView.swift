@@ -139,9 +139,7 @@ final class TranscriptView: NSView, NSTextViewDelegate {
             let start = previewStart
             if complete.isEmpty && preview == nil && start == storage.length { return }
             let batch = NSMutableAttributedString(string: "")
-            for line in complete {
-                TranscriptStyle.append(line, to: batch, group: &codeGroup, sealed: true)
-            }
+            TranscriptStyle.append(complete, to: batch, group: &codeGroup)
             previewStart = start + batch.length
             if let preview {
                 var transientGroup = codeGroup
