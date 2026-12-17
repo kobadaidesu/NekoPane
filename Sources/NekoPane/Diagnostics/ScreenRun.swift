@@ -173,7 +173,9 @@ enum ScreenRun {
             throw CaptureError("Command-comma did not replace the panel with Settings")
         }
         defer { window.close() }
-        try await wait("Settings did not take focus") { window.isVisible && window.isKeyWindow }
+        try await wait("Settings did not take focus") {
+            window.isVisible && window.isKeyWindow && window.occlusionState.contains(.visible)
+        }
         let tabs: [(PreferencesTab, String)] = [
             (.general, "general"), (.account, "account"), (.shortcuts, "shortcuts"), (.pet, "pet")
         ]
@@ -185,11 +187,11 @@ enum ScreenRun {
             window.displayIfNeeded()
             guard app.executable == nil, await !app.cli.isRunning, !app.controller.visible, window.isKeyWindow,
                   let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-                throw CaptureError("Expected the visible settings window with no CLI process")
+                throw CaptureError("Expected the visible \(name) tab with no CLI process")
             }
             view.cacheDisplay(in: view.bounds, to: image)
             guard let png = image.representation(using: .png, properties: [:]),
-                  images.insert(png).inserted else { throw CaptureError("Missing or duplicate settings tab") }
+                  images.insert(png).inserted else { throw CaptureError("Missing or duplicate \(name) tab") }
             try png.write(to: output.appendingPathComponent("settings-\(name).png"), options: .atomic)
         }
     }
