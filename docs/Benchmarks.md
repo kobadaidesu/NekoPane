@@ -58,6 +58,21 @@ Keeping the transcript, draft selection and pet pose avoids reconstructing an un
 
 [Display-paced trials](../Sources/NekoPane/Diagnostics/DisplayTrial.swift) make a second check without forcing a draw. In the third run, across 30 calls the first eligible callback arrived in 15.82 / 34.16 ms. Its predicted presentation target was 31.63 / 46.77 ms. A callback and its prediction do not establish when light left the display. See the [panel measurements](measurements/panel.tsv) for the spread across runs.
 
+### Option-Space with VS Code in front
+
+The [editor probe](../Sources/NekoPane/Diagnostics/EditorProbe.swift) can start the timer just before posting a synthetic Option-Space key-down and its key-up. Both events go through the system event tap. We use the actual global shortcut callback. Each warm reopen checks the same per-app session, messages, transcript and empty composer, with exactly one new shortcut delivery. The complete editor test also checks focus, selection and the Left Arrow after dismissal.
+
+The clock runs from posting to each milestone. **Handler** is the beginning of NekoPane’s shortcut action. **Key editor** is the first observation of an editable, visible first responder in a key panel. During this interval the probe requests a 0.5 ms sleep between observations. **Submission** includes client layout, display and a Core Animation flush. Monitor scanout and the time from pressing a physical key to creating the event are outside this test.
+
+Each group follows an ordinary opening. We send Escape locally to the panel and wait 180 ms while hidden before each timed post. The two groups run in order, first before sending a question and then with two completed Go exchanges. Host load, warmed caches and conversation state can all change between groups. Treat the figures as separate observations.
+
+| 24 warm reopens each in [VS Code 1.151.0](https://github.com/kobadaidesu/NekoPane/actions/runs/50072830441) | Handler | Key editor | Submission | Submissions over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Empty chat | 0.96 / 3.91 | 14.29 / 58.83 | 18.22 / 58.93 | 3 |
+| Go question and follow-up | 1.03 / 7.48 | 11.92 / 33.04 | 14.24 / 33.22 | 0 |
+
+The [three misses](measurements/shortcuts.tsv) occurred on empty trials 1, 2 and 5. The second trial took 208.59 ms overall, with 1.50 ms to the handler and 0.71 ms from observing the key editor through submission. Most of the time passed between handling the shortcut and observing the key editor. The probe cannot assign that entire interval to a particular call. We retained all 48 observations.
+
 ## Resident cost and first use
 
 [Resource measurements](https://github.com/kobadaidesu/NekoPane/actions/runs/50037729835) used the same diagnostic build for lazy and eager panel creation. Each row below covers 11 fresh processes in alternating order. The first seven rows waited two seconds after readiness and sampled ten seconds. The final row waited eight seconds and sampled 60 seconds. [All 88 samples](measurements/processes.tsv) include actual interval lengths and available WindowServer counters. A dash means the counter did not apply.

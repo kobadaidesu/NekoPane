@@ -67,7 +67,7 @@ exports.run = async function () {
     await waitFor("Chat did not reopen", () => fs.existsSync(path.join(root, "panel.json")));
     await snapshot("reopened");
     const panel = JSON.parse(fs.readFileSync(path.join(root, "panel.json"), "utf8"));
-    if (panel.hotKeyEvents === 2) {
+    if (panel.hotKeyEvents === 2 || panel.hotKeyEvents === 50) {
         stage("checking keyboard delivery to editor");
         await waitFor("Left Arrow did not collapse the selection", () =>
             vscode.window.state.focused && vscode.window.activeTextEditor === editor &&

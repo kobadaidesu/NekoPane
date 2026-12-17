@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -119,7 +120,21 @@ def run_probe(root, diagnostic, env, codex):
         return evidence
 
 
-def exercise(root, code, diagnostic, codex=None, switch_app=False):
+def check_reopens(panel):
+    timings = panel.get("reopens", {})
+    if panel.get("hotKeyEvents") != 50 or not isinstance(timings, dict) or set(timings) != {"empty", "twoTurns"}:
+        raise RuntimeError("Expected 2 original shortcuts and 48 timed reopens")
+    for samples in timings.values():
+        if not isinstance(samples, list) or len(samples) != 24:
+            raise RuntimeError("Incomplete shortcut comparison")
+        for sample in samples:
+            if not isinstance(sample, dict) or set(sample) != {"handlerMs", "keyMs", "submissionMs"} or not all(
+                type(value) in (int, float) and math.isfinite(value) for value in sample.values()
+            ) or not 0 < sample["handlerMs"] <= sample["keyMs"] <= sample["submissionMs"]:
+                raise RuntimeError("Invalid shortcut timing")
+
+
+def exercise(root, code, diagnostic, codex=None, switch_app=False, time_shortcuts=False):
     context_id = build_context_app(root) if switch_app else None
     for folder in ["sample", "profile/User", "extensions", "home"]:
         (root / folder).mkdir(parents=True)
@@ -160,6 +175,8 @@ def exercise(root, code, diagnostic, codex=None, switch_app=False):
                     raise RuntimeError("VS Code did not open the test selection")
                 time.sleep(0.05)
             env["NEKOPANE_EDITOR_PID"] = str(editor.pid)
+            if time_shortcuts:
+                env["NEKOPANE_TIME_SHORTCUTS"] = "1"
             if context_id:
                 env["NEKOPANE_CONTEXT_ID"] = context_id
             evidence = run_probe(root, diagnostic, env, codex)
@@ -197,6 +214,11 @@ def exercise(root, code, diagnostic, codex=None, switch_app=False):
             raise RuntimeError("Missing per-app isolation evidence")
     if not report["before"] == report["after"] == report["reopened"]:
         raise RuntimeError("The editor state changed")
+    panel = report["panel"]
+    if time_shortcuts and panel["invocation"] == "CGEvent":
+        check_reopens(panel)
+    elif panel["hotKeyEvents"] != (2 if panel["invocation"] == "CGEvent" else 0) or "reopens" in panel:
+        raise RuntimeError("Unexpected shortcut count or timing method")
     report["leftArrowReachedGoEditor"] = (root / "caret").exists() if report["panel"]["hotKeyEvents"] else None
     if report["leftArrowReachedGoEditor"] is False:
         raise RuntimeError("Input focus did not return to the Go editor")
@@ -209,6 +231,7 @@ def main():
     parser.add_argument("--download-if-missing", action="store_true", help="Use a temporary Microsoft-signed copy")
     parser.add_argument("--codex", type=Path, help="Use a native Codex CLI with a disposable loopback provider")
     parser.add_argument("--switch-app", action="store_true", help="Visit a second, disposable Cocoa app before reopening")
+    parser.add_argument("--time-shortcuts", action="store_true", help="Time 48 more Option-Space events if permitted")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if platform.system() != "Darwin":
@@ -218,7 +241,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="np-editor-") as tmp:
         root = Path(tmp).resolve()
         code = vscode(root, args.download_if_missing)
-        report = exercise(root, code, args.diagnostic.resolve(strict=True), args.codex, args.switch_app)
+        report = exercise(root, code, args.diagnostic.resolve(strict=True), args.codex, args.switch_app, args.time_shortcuts)
     result = json.dumps(report, indent=2, sort_keys=True)
     print(result)
     if args.output:
