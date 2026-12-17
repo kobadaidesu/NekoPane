@@ -64,17 +64,30 @@ enum EditorProbe {
 
         other.selection = otherAttachment
         controller.show(other)
-        editor.insertText(otherDraft, replacementRange: editor.selectedRange())
-        editor.breakUndoCoalescing()
-        try await wait("Could not stage an undoable draft and attachment") {
-            other.draft == otherDraft && editor.string == otherDraft && undo.canUndo && undo.groupingLevel == 0
-                && !controller.pane.removeAttachment.isHidden
+        guard !controller.pane.removeAttachment.isHidden else { throw Failure("Other attachment not visible") }
+        guard editor.undoManager === undo, undo.isUndoRegistrationEnabled, editor.allowsUndo else {
+            throw Failure("Composer has no active undo manager")
         }
-        editor.insertText("!", replacementRange: editor.selectedRange())
-        editor.breakUndoCoalescing()
-        try await wait("Second draft edit did not finish") {
-            editor.string == otherDraft + "!" && undo.groupingLevel == 0
+        guard undo.groupingLevel == 0 else { throw Failure("Open undo group before other draft") }
+        let automatic = undo.groupsByEvent
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = automatic }
+        func append(_ text: String) throws {
+            let range = NSRange(location: editor.string.utf16.count, length: 0)
+            undo.beginUndoGrouping()
+            defer { undo.endUndoGrouping() }
+            guard let storage = editor.textStorage, editor.shouldChangeText(in: range, replacementString: text) else {
+                throw Failure("Composer declined the draft edit")
+            }
+            storage.replaceCharacters(in: range, with: text)
+            editor.didChangeText()
+            editor.breakUndoCoalescing()
         }
+        try append(otherDraft)
+        guard other.draft == otherDraft && editor.string == otherDraft else { throw Failure("Lost first draft edit") }
+        guard undo.canUndo else { throw Failure("First draft edit has no undo action") }
+        try append("!")
+        guard other.draft == otherDraft + "!" && editor.string == other.draft else { throw Failure("Lost second edit") }
         undo.undo()
         try await wait("The draft needs both Undo and Redo before switching") {
             other.draft == otherDraft && editor.string == otherDraft && undo.canUndo && undo.canRedo
