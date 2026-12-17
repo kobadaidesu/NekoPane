@@ -139,7 +139,7 @@ struct ChatSessionTests {
         let first = library.newChat(in: code)
         let task = try #require(first.send(Question("Hi"), via: provider))
         let id = await provider.next()
-        try await library.deleteCurrent(via: provider)
+        try await library.deleteCurrent(ifMatching: first, via: provider)
         #expect(library.current === first)
         await provider.event(.delta("Hello!"), id)
         await provider.complete(id)
@@ -152,9 +152,40 @@ struct ChatSessionTests {
         let reopened = ChatLibrary(store: store)
         #expect(await reopened.open(code)?.lastAnswer == "Hello!")
         #expect(await reopened.open(web)?.lastAnswer == nil)
-        #expect(await reopened.open(code)?.threadID == id.uuidString)
-        try await reopened.deleteCurrent(via: provider)
+        let saved = try #require(await reopened.open(code))
+        #expect(saved.threadID == id.uuidString)
+        try await reopened.deleteCurrent(ifMatching: saved, via: provider)
         #expect(try await store.items(in: .app("editor")).isEmpty)
+    }
+
+    @Test func aQueuedDeletionCannotRemoveAnotherAppsDraft() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let store = try HistoryStore(url: path)
+        let library = ChatLibrary(store: store)
+        let original = library.newChat(in: code)
+        try await store.save(Exchange(question: Question("Go"), outcome: .complete),
+                             in: original.id, scope: .app("editor"), threadID: nil)
+
+        let queued = Task { try await library.deleteCurrent(ifMatching: original, via: provider) }
+        let other = library.newChat(in: web)
+        other.draft = "Translate this"
+        other.selection = "selected text"
+        try await queued.value
+
+        #expect(library.current === other)
+        #expect(other.draft == "Translate this")
+        #expect(other.selection == "selected text")
+        #expect(try await store.items(in: .app("editor")).map(\.id) == [original.id])
+        try await store.save(Exchange(question: Question("Browser"), outcome: .complete),
+                             in: other.id, scope: .app("browser"), threadID: nil)
+        try await library.deleteCurrent(ifMatching: original, via: provider)
+        #expect(try await store.items(in: .app("browser")).map(\.id) == [other.id])
+        #expect(await library.open(code) === original)
+        try await library.deleteCurrent(ifMatching: original, via: provider)
+        #expect(try await store.items(in: .app("editor")).isEmpty)
+        #expect(try await store.items(in: .app("browser")).map(\.id) == [other.id])
+        #expect(await library.open(web)?.draft == "Translate this")
     }
 
     @Test func aNewConversationCannotReopenAnOldThreadAfterCacheEviction() async throws {

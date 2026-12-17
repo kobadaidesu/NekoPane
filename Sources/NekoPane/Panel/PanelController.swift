@@ -594,7 +594,7 @@ private extension PanelController {
     }
 
     func confirmDeletion() {
-        guard let session, !session.busy else { return }
+        guard let session, session.id == shownSessionID, !session.busy else { return }
         notice(
             localized("Delete from NekoPane? Codex and provider records may remain.",
                       "NekoPane の履歴から削除しますか？ Codex やプロバイダー側の記録は残る場合があります。"),
@@ -604,10 +604,12 @@ private extension PanelController {
             clearNotice()
             Task { [self] in
                 do {
-                    try await library.deleteCurrent(via: provider)
-                    guard library.current == nil else { return }
+                    try await library.deleteCurrent(ifMatching: session, via: provider)
+                    guard visible, session.id == shownSessionID, library.current == nil else { return }
                     show(library.newChat(in: session.context))
-                } catch { storageWarning() }
+                } catch {
+                    if visible, self.session === session { storageWarning() }
+                }
             }
         }
     }
