@@ -49,6 +49,9 @@ jobs:
       - name: Verify VS Code focus and selection across two invocations
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
+      - name: Keep the document focused on its full-screen Space
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: '"$PANEL" --full-screen-probe dist/evidence/full-screen.json'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
