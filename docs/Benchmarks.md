@@ -100,7 +100,7 @@ The last two rows are a stress test that bypasses normal batching. The first thr
 
 ### Reopening while a reply finishes
 
-In a separate test the user had already seen the first 380 chunks (97,280 characters). Eleven more chunks (2,720 characters) arrived while the panel was hidden. The [probe](../Sources/NekoPane/Diagnostics/PanelPerformance.swift) required unchanged hidden text storage, a complete code block and the final marker in view. It waited for the opening animation to finish before hiding. The timer starts at the next invocation.
+In a separate test the visible panel received the first 380 chunks (97,280 characters). The [probe](../Sources/NekoPane/Diagnostics/PanelPerformance.swift) allowed 180 ms for a 140 ms resize, flushed drawing and checked the visible prefix. It then hid the panel for eleven more chunks (2,720 characters). The timer starts at the next invocation. The probe required unchanged hidden text storage, a complete code block and the final marker in view.
 
 | Same conversation, 21 trials each | Key editor | Frame submitted | Over 50 ms |
 | --- | ---: | ---: | ---: |
