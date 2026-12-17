@@ -11,7 +11,8 @@ enum DiagnosticRun {
         guard let mode = arguments.first else { return false }
         if mode == "--full-screen-probe" { return true }
         return ["--screenshots", "--profile-scroll", "--editor-probe", "--panel-performance",
-                "--measure-idle", "--measure-with-codex", "--measure-after-stream"].contains(mode)
+                "--measure-idle", "--measure-with-codex", "--measure-after-stream",
+                "--measure-preloaded", "--measure-first-frame", "--measure-preloaded-frame", "--measure-combined"].contains(mode)
     }
 
     static func start(_ app: NekoDelegate, arguments: [String]) async {
@@ -22,7 +23,11 @@ enum DiagnosticRun {
             guard arguments.count >= 2 else { throw Failure("Expected an output path") }
             let output = URL(fileURLWithPath: arguments[1])
             switch arguments[0] {
-            case "--screenshots": try await ScreenRun.run(app.controller, output: output)
+            case "--screenshots":
+                let menu = NSMenu()
+                app.menuNeedsUpdate(menu)
+                guard menu.numberOfItems > 0, app.loadedPanel == nil else { throw Failure("Menu eagerly created panel") }
+                try await ScreenRun.run(app.controller, output: output)
             case "--profile-scroll":
                 guard arguments.count == 3, let variant = ScrollProfile.Variant(rawValue: arguments[2])
                 else { throw Failure("Expected scroll variant") }
@@ -49,15 +54,28 @@ enum DiagnosticRun {
     }
 
     private static func measure(_ app: NekoDelegate, arguments: [String], marker: URL) async throws {
-        app.controller.shortcuts.registerGlobal { [weak app] command in app?.controller.perform(command) }
+        app.shortcuts.registerGlobal { [weak app] command in app?.controller.perform(command) }
         var characters = 0
+        var firstFrame: Double?
         switch arguments[0] {
-        case "--measure-idle": break
-        case "--measure-with-codex":
+        case "--measure-idle":
+            guard app.loadedPanel == nil else { throw Failure("Panel loaded before first use") }
+        case "--measure-preloaded", "--measure-preloaded-frame":
+            guard let panel = app.controller, !panel.visible else { throw Failure("Panel preloading failed") }
+            if arguments[0] == "--measure-preloaded-frame" {
+                firstFrame = try await PanelPerformance.firstInvocation(app)
+            }
+        case "--measure-first-frame":
+            guard app.loadedPanel == nil else { throw Failure("Expected a cold panel") }
+            firstFrame = try await PanelPerformance.firstInvocation(app)
+        case "--measure-with-codex", "--measure-combined":
             guard arguments.count == 3 else { throw Failure("Missing native Codex path") }
             try await app.selectCLI(URL(fileURLWithPath: arguments[2]))
             guard try await !app.cli.isSignedIn(), try await !app.cli.models().isEmpty
             else { throw Failure("Expected an isolated, signed-out server with a model catalog") }
+            if arguments[0] == "--measure-combined" {
+                characters = try await PanelPerformance.renderAndHide(app.controller)
+            }
         case "--measure-after-stream":
             characters = try await PanelPerformance.renderAndHide(app.controller)
         default: throw Failure("Unknown measurement")
@@ -68,17 +86,18 @@ enum DiagnosticRun {
         stop.setEventHandler { Task { @MainActor in await finish(app, status: 0) } }
         stopSource = stop
         stop.resume()
-        let state: [String: Any] = [
+        var state: [String: Any] = [
             "pid": getpid(), "ready": true, "footprintBytes": try PanelPerformance.footprint(),
             "streamedCharacters": characters
         ]
+        if let firstFrame { state["firstFrameMs"] = firstFrame }
         try JSONSerialization.data(withJSONObject: state).write(to: marker, options: .atomic)
     }
 
     private static func finish(_ app: NekoDelegate, status: Int32) async {
         stopSource?.cancel()
-        app.controller.shortcuts.unregisterGlobal()
-        app.controller.hide(restore: false)
+        app.shortcuts.unregisterGlobal()
+        app.loadedPanel?.hide(restore: false)
         await app.cli.shutdown()
         app.defaults.removePersistentDomain(forName: "NekoPane.Tests." + app.directory.lastPathComponent)
         try? FileManager.default.removeItem(at: app.directory)

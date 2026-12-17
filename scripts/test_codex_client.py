@@ -6,6 +6,7 @@ owns all thread, turn, notification, cancellation, and persistence behavior.
 """
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -22,9 +23,12 @@ from probe_codex import DELTAS, FOLLOW_UP, QUESTION, check, fixture
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def relay(executable):
-    args = [executable, *sys.argv[1:], "-c", 'model_provider="fixture"']
-    env = dict(os.environ, PATH=str(Path(executable).parent) + ":" + os.environ["PATH"])
+def relay(executable, home):
+    args = [executable, *sys.argv[1:], "-c", 'model_provider="fixture"', "-c", 'cli_auth_credentials_store="file"']
+    env = {"HOME": home, "CODEX_HOME": home, "LANG": "en_US.UTF-8",
+           "PATH": str(Path(executable).parent) + ":" + os.environ["PATH"]}
+    status = Path(home).parent / "codex-status"
+    status.write_text("started")
     verified = False
     with subprocess.Popen(args, env=env, stdin=sys.stdin, stdout=subprocess.PIPE) as server:
         for raw in server.stdout:
@@ -35,32 +39,63 @@ def relay(executable):
                 check(config["model_provider"] == "fixture", "The CLI did not select the test provider")
                 endpoint = urlparse(config["model_providers"]["fixture"]["base_url"])
                 check(endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1", "Expected loopback")
+                check(config["cli_auth_credentials_store"] == "file", "Expected a disposable credential store")
                 verified = True
                 config["model_provider"] = "openai"
+                config["cli_auth_credentials_store"] = "keyring"
             elif "account" in result:
                 check(verified and result["account"] is None and not result["requiresOpenaiAuth"],
                       "Expected an isolated local account")
                 result["account"] = {"type": "chatgpt"}
             print(json.dumps(packet), flush=True)
         check(server.wait() == 0, "App server did not exit cleanly")
+    if verified:
+        status.write_text("exited")
+
+
+@contextmanager
+def client_fixture(root, executable, stream=None):
+    home = root / "App Support"
+    home.mkdir(mode=0o700)
+    script = root / "codex-fixture"
+    script.write_text(f"""#!/usr/bin/env python3
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, {str(ROOT / 'scripts')!r})
+from test_codex_client import relay
+relay({str(Path(executable).absolute())!r}, {str(home)!r})
+""")
+    script.chmod(0o700)
+    with fixture(home, stream) as requests:
+        # Use the CLI's bundled models so only the Swift profile disallows tools.
+        profile = home / "config.toml"
+        lines = profile.read_text().splitlines()
+        profile.write_text("\n".join(line for line in lines if not line.startswith(("model =", "model_catalog_json ="))))
+        yield requests
+
+
+def request_checks(requests, home, app_ids):
+    payload = json.dumps(requests, ensure_ascii=False)
+    return {
+        "streamedWithoutStorage": all(r["stream"] and not r["store"] for r in requests),
+        "noTools": not any(r.get("tools") or any(m.get("tools") for m in r["input"]) for r in requests),
+        "noLocalPath": str(home) not in payload,
+        "noAppIdentifiers": not any(name.lower() in payload.lower() for name in app_ids),
+    }
+
+
+def messages(request):
+    return [(m["role"], item["text"]) for m in request["input"]
+            if m.get("role") in ("user", "assistant") for item in m["content"]]
 
 
 def verify(requests, home, marker):
     check(len(requests) == 3, "Expected saved, resumed, and temporary turns")
-    for request in requests:
-        check(request["stream"] and not request["store"], "Unexpected storage or response mode")
-        check(not request.get("tools") and not any(m.get("tools") for m in request["input"]), "Exposed tools")
-        payload = json.dumps(request, ensure_ascii=False)
-        check(str(home) not in payload, "Exposed the local home")
-        check(not any(name in payload for name in ("org.example.Editor", "org.example.Browser")),
-              "Exposed an application identifier")
+    for name, passed in request_checks(requests, home, ("org.example.Editor", "org.example.Browser")).items():
+        check(passed, f"Codex check failed: {name}")
 
     for file in home.parent.glob("history.sqlite*"):
         check(marker.encode() not in file.read_bytes(), "Temporary content reached SQLite")
-
-    def messages(request):
-        return [(m["role"], item["text"]) for m in request["input"]
-                if m.get("role") in ("user", "assistant") for item in m["content"]]
 
     check(messages(requests[0]) == [("user", QUESTION)], "Unexpected context in the first turn")
     check(messages(requests[1]) == [("user", QUESTION), ("assistant", "".join(DELTAS)), ("user", FOLLOW_UP)],
@@ -81,31 +116,16 @@ def main():
     check(executable, "Codex CLI not found")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
-        home = root / "App Support"
-        home.mkdir(mode=0o700)
         marker = "NekoPane temporary fixture 51c5a"
-        script = root / "codex-fixture"
-        script.write_text(f"""#!/usr/bin/env python3
-import sys
-sys.dont_write_bytecode = True
-sys.path.insert(0, {str(ROOT / 'scripts')!r})
-from test_codex_client import relay
-relay({str(Path(executable).absolute())!r})
-""")
-        script.chmod(0o700)
         (root / "questions.json").write_text(json.dumps([QUESTION, FOLLOW_UP, marker, "".join(DELTAS), DELTAS[0]]))
-        with fixture(home) as requests:
-            # Use the CLI's bundled models so only the Swift profile disallows tools.
-            profile = home / "config.toml"
-            lines = profile.read_text().splitlines()
-            profile.write_text("\n".join(line for line in lines if not line.startswith(("model =", "model_catalog_json ="))))
+        with client_fixture(root, executable) as requests:
             if args.panel:
                 test, key = "panelTalksThroughInstalledCodex", "NEKOPANE_PANEL_LOOPBACK"
             else:
                 test, key = "installedCodexStreamsWithLocalProvider", "NEKOPANE_TEST_LOOPBACK"
             subprocess.run(["swift", "test", "-c", args.configuration, "--filter", test],
                            check=True, cwd=ROOT, env={**os.environ, key: str(root)})
-            verify(requests, home, marker)
+            verify(requests, root / "App Support", marker)
     print("Verified the streamed answer, process restart, follow-up, interrupt, and temporary chat.")
 
 

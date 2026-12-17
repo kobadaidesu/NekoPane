@@ -84,23 +84,28 @@ class Provider(BaseHTTPRequestHandler):
         item = {"id": f"msg_{number}", "type": "message", "role": "assistant"}
         emit("created", response=response)
         emit("output_item.added", item={**item, "content": []})
-        emit("output_text.delta", delta=DELTAS[0])
-        if number == 2:
+        if self.server.stream is None and number == 2:
+            emit("output_text.delta", delta=DELTAS[0])
             self.server.release.wait(20)
             return
-        emit("output_text.delta", delta=DELTAS[1])
-        content = [{"type": "output_text", "text": "".join(DELTAS)}]
+        stream = self.server.stream(number) if self.server.stream else DELTAS
+        parts = []
+        for part in stream:
+            emit("output_text.delta", delta=part)
+            parts.append(part)
+        content = [{"type": "output_text", "text": "".join(parts)}]
         emit("output_item.done", item={**item, "content": content})
         emit("completed", response=response)
 
 
 @contextmanager
-def fixture(home):
-    """Write an isolated profile. The second POST pauses after one delta until teardown."""
+def fixture(home, stream=None):
+    """Without a custom stream, the second POST pauses after one delta until teardown."""
     check(not (home / "config.toml").exists() and not (home / "catalog.json").exists(),
           "Use an empty temporary home")
     with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         server.requests = []
+        server.stream = stream
         server.release = threading.Event()
         catalog = home / "catalog.json"
         model = {
