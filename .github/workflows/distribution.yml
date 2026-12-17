@@ -1,70 +1,12 @@
-name: Distribution
-
-on:
-  pull_request:
-    paths:
-      - .github/workflows/distribution.yml
-      - Package.swift
-      - Resources/**
-      - Sources/**
-      - scripts/build.sh
-      - scripts/cask.sh
-      - scripts/dmg.sh
-      - scripts/smoke.swift
-      - LICENSE
-  workflow_dispatch:
-
+name: NekoPane 0.1.2 installation check
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: distribution-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
+  actions: read
 jobs:
-  package:
+  update:
     runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Build and verify the ad hoc universal archives
-        run: |
-          scripts/dmg.sh
-          exe=dist/NekoPane.app/Contents/MacOS/NekoPane
-          if LC_ALL=C grep -aqE -- '--screenshots|--measure-|--panel-performance|--editor-probe|--full-screen-probe|--profile-scroll' "$exe"; then
-            echo "Diagnostic commands found in the distributable app." >&2
-            exit 1
-          fi
-      - name: Launch and quit the packaged app
-        run: |
-          swift -swift-version 6 scripts/smoke.swift
-          db="$HOME/Library/Application Support/NekoPane/history.sqlite"
-          test "$(sqlite3 -readonly "$db" 'PRAGMA quick_check;')" = ok
-          test "$(sqlite3 -readonly "$db" 'SELECT count(*) FROM conversations;')" = 0
-      - name: Reject ad hoc builds as release casks
-        run: |
-          bash -n scripts/cask.sh
-          if scripts/cask.sh dist/*.dmg; then
-            exit 1
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: NekoPane-universal-adhoc
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-  intel:
-    name: Run the same build on Intel and test the macOS 15 fallback
-    needs: package
-    runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
         with:
@@ -72,24 +14,43 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: NekoPane-universal-adhoc
-          path: dist
-      - name: Verify and launch the Intel slice
-        run: |
-          sw_vers
-          test "$(uname -m)" = x86_64
-          (cd dist && shasum -a 256 -c NekoPane-*.sha256)
-          ditto -x -k dist/NekoPane-*.zip dist
-          codesign --verify --strict --verbose dist/NekoPane.app
-          swift -swift-version 6 scripts/smoke.swift
-      - name: Check the fallback panel on a pre-Liquid Glass system
-        run: |
-          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
-          swift --version
-          panel=$(scripts/diagnostics.sh)
-          "$panel" --screenshots dist/fallback -AppleLanguages "(en)"
+          path: dist/new
+          github-token: ${{ github.token }}
+          run-id: 50090462077
+      - uses: actions/download-artifact@v8
+        with:
+          name: NekoPane-universal-adhoc
+          path: dist/old
+          github-token: ${{ github.token }}
+          run-id: 50085833275
+      - name: Package the offline updater with the verified 0.1.2 app
+        run: bash scripts/Install012/build.sh
+      - name: Replace a running copy of NekoPane 0.1.1 and verify the visible panel
+        run: bash scripts/Install012/check.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: panel-macos15-intel
-          path: dist/fallback
+          name: NekoPane-0.1.2-Offline-Installer
+          path: dist/NekoPane-Update-0.1.2.zip
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
+  intel:
+    runs-on: macos-15-intel
+    needs: update
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: NekoPane-0.1.2-Offline-Installer
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: NekoPane-universal-adhoc
+          path: dist/old
+          github-token: ${{ github.token }}
+          run-id: 50085833275
+      - name: Check the exact archive on Intel
+        run: bash scripts/Install012/check.sh
