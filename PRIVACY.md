@@ -6,7 +6,7 @@ When you send a question, NekoPane passes the text and any attached selection to
 
 The app looks up the frontmost application to restore focus and choose a conversation. The app's bundle identifier stays on your Mac. Opening the panel requires no Accessibility permission. NekoPane does not capture the screen, monitor typing in other apps, or import ChatGPT history or memory.
 
-**Ask about selected text** uses macOS Accessibility to read the selection in the focused control. The app checks for Secure Input and rejects fields marked as protected or password fields. These checks depend on what the source app reports. Check the preview before sending. Choose **Remove selection** to discard it. Attaching text leaves the clipboard alone. **Copy answer** and **Copy code** replace the system clipboard.
+**Ask about selected text** uses macOS Accessibility to read the selection in the focused control. The app checks for Secure Input and rejects fields marked as protected or password fields. These checks depend on what the source app reports. Check the preview before sending. Choose **Remove selection** beside the preview or in the command palette to discard it. Attaching text leaves the clipboard alone. **Copy answer** and **Copy code** replace the system clipboard.
 
 ## How long conversations last
 
@@ -16,7 +16,11 @@ The app looks up the frontmost application to restore focus and choose a convers
 | **Global context** | One current chat across apps, with its own saved history. |
 | **Temporary chat** | One in-memory chat across apps until you start a new chat, switch modes, or quit. NekoPane skips its history database and requests an ephemeral Codex thread. |
 
-Hiding the panel keeps the draft and any attachment in memory. An answer can continue in the background. **Stop generating** interrupts the turn. **Regenerate** and **Retry** reuse the previous question, including its selection. OpenAI's [privacy policy](https://openai.com/policies/privacy-policy/) and your plan's retention terms still apply to temporary and stopped turns.
+Hiding the panel keeps the draft and any attachment in memory. An answer can continue in the background. **Stop generating** interrupts the turn.
+
+With an empty draft, **Regenerate** and **Retry** immediately resend a question that had no attachment. If you attached text, **Review question and selection…** and **Retry** restore both parts to the draft. You can edit the question or remove the attachment before choosing **Send**. Earlier turns still contain any text already sent. To exclude those turns, start a new conversation.
+
+OpenAI's [privacy policy](https://openai.com/policies/privacy-policy/) and your plan's retention terms still apply to temporary and stopped turns.
 
 ## What's on your Mac
 
@@ -34,4 +38,4 @@ Opening **Settings > ChatGPT** can start Codex to check your account and availab
 
 Open the saved conversation after generation ends. In the command palette, choose **Delete local conversation…** and confirm with **Delete**. This removes the conversation from NekoPane's database. Codex records, backups, clipboard copies, and provider records may remain.
 
-**Settings > ChatGPT > Sign out** leaves local history intact. NekoPane groups chats by context within your macOS account. Changing ChatGPT accounts does not separate that history. Start a new chat before sending under another account. Use separate macOS accounts if you share a Mac.
+**Settings > ChatGPT > Sign out** leaves local history intact. NekoPane groups chats by context within your macOS account. If you change ChatGPT accounts, a follow-up may send earlier messages under the new account. Start a new chat before sending under another account. Use separate macOS accounts if you share a Mac.
