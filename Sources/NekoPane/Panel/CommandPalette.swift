@@ -81,7 +81,7 @@ final class CommandPalette: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     }
 
     func handle(_ event: NSEvent) -> Bool {
-        guard !isHidden, search.currentEditor()?.hasMarkedText() != true else { return false }
+        guard !isHidden, (search.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return false }
         switch event.keyCode {
         case 53: dismiss?()
         case 36, 76: choose()

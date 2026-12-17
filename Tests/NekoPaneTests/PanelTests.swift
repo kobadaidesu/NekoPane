@@ -1,0 +1,98 @@
+import AppKit
+import NekoCore
+import Testing
+@testable import NekoPaneKit
+
+private actor ScriptedAnswer: AnswerProvider {
+    private(set) var questions: [String] = []
+    private var held: CheckedContinuation<Void, Error>?
+    private var began = false
+    private var wait: CheckedContinuation<Void, Never>?
+
+    func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
+        questions.append(request.text)
+        await emit(.thread(request.threadID ?? "thread"))
+        await emit(.delta("First "))
+        if questions.count == 1 {
+            began = true
+            wait?.resume()
+            try await withCheckedThrowingContinuation { held = $0 }
+        }
+        await emit(.delta("and last.\n\n" + String(repeating: "回答\n", count: 40)))
+    }
+
+    func waitForFirst() async {
+        if !began { await withCheckedContinuation { wait = $0 } }
+    }
+
+    func finish() { held?.resume(); held = nil }
+    func interrupt(_ id: UUID) async { held?.resume(throwing: ChatFailure.cancelled); held = nil }
+    func forget(threadID: String) async {}
+}
+
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct PanelTests {
+    private func key(_ code: UInt16, _ characters: String, _ panel: NSPanel,
+                     flags: NSEvent.ModifierFlags = []) throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: panel.windowNumber,
+            context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: code))
+        panel.sendEvent(event)
+    }
+
+    @Test func enterHideReopenAndFollowUpInTheSameWindow() async throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let provider = ScriptedAnswer()
+        let library = ChatLibrary(store: nil)
+        let controller = PanelController(
+            library: library, provider: provider, shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        let chat = library.newChat(in: .temporary(UUID()))
+        let screen = try #require(NSScreen.main)
+        controller.open(chat, screen: screen)
+        defer { controller.hide() }
+        let panel = controller.panel
+        let view = controller.pane
+        let editor = view.composer.editor
+        #expect(panel.isVisible)
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(panel.firstResponder === editor)
+        let inputHeight = panel.frame.height
+        editor.insertText("defer", replacementRange: editor.selectedRange())
+        try key(36, "\r", panel, flags: .shift)
+        #expect(editor.string.contains("\n"))
+        try key(36, "\r", panel)
+        try #require(chat.busy)
+        await provider.waitForFirst()
+        try key(53, "\u{1b}", panel)
+        #expect(!panel.isVisible)
+        #expect(chat.busy)
+        await provider.finish()
+        while chat.busy { await Task.yield() }
+        controller.open(chat, screen: screen)
+        #expect(view.transcript.displayedText.contains("First and last."))
+        #expect(view.transcript.displayedText.components(separatedBy: "回答").count == 41)
+        #expect(panel.frame.height > inputHeight)
+        #expect(panel.frame.height < screen.visibleFrame.height)
+        try key(40, "k", panel, flags: .command)
+        #expect(view.showingPalette)
+        try key(53, "\u{1b}", panel)
+        #expect(!view.showingPalette && panel.isVisible)
+        editor.insertText("more", replacementRange: editor.selectedRange())
+        try key(36, "\r", panel)
+        while chat.busy { await Task.yield() }
+        #expect(await provider.questions == ["defer\n", "more"])
+        #expect(chat.exchanges.count == 2)
+        for _ in 0..<50 {
+            controller.hide()
+            controller.open(chat, screen: screen)
+        }
+        #expect(panel.isVisible)
+        #expect(panel.firstResponder === editor)
+        #expect(chat.exchanges.count == 2)
+    }
+}
