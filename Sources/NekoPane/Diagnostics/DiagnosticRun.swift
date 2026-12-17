@@ -9,6 +9,7 @@ enum DiagnosticRun {
 
     static func recognizes(_ arguments: [String]) -> Bool {
         guard let mode = arguments.first else { return false }
+        if mode == "--full-screen-probe" { return true }
         return ["--screenshots", "--profile-scroll", "--editor-probe", "--panel-performance",
                 "--measure-idle", "--measure-with-codex", "--measure-after-stream"].contains(mode)
     }
@@ -27,6 +28,8 @@ enum DiagnosticRun {
                 else { throw Failure("Expected scroll variant") }
                 try await PanelPerformance.profile(controller: app.controller, output: output, variant: variant)
             case "--editor-probe": try await EditorProbe.run(app, output: output)
+            case "--full-screen-probe":
+                try await FullScreenProbe().run(app, output: output, child: arguments.dropFirst(2).first == "--panel")
             case "--panel-performance": try await PanelPerformance.run(app.controller, output: output)
             default:
                 try await measure(app, arguments: arguments, marker: output)
