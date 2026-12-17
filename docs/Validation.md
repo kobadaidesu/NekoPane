@@ -12,13 +12,21 @@ The release question is whether someone can ask about selected Go code and get b
 
 The test inserts text directly into the native view and dispatches Return and Escape locally. It observes the effects in both processes. Check `panel.hotKeyEvents` and `leftArrowReachedGoEditor` in `editor.json`. On a desktop without event-posting permission the probe can invoke the controller directly and skips the final arrow. That path cannot verify a system shortcut.
 
+## Switch apps without carrying a draft across
+
+[A second macOS run](https://github.com/kobadaidesu/NekoPane/actions/runs/50050241565) repeated the conversation and inserted another app between the first Escape and the second Option-Space. The [test window](../scripts/vscode/ContextWindow.swift) used a fresh bundle identifier. The probe waited for that app to become frontmost and invoked NekoPane through its controller. The second conversation opened empty, with its own ID and no Codex thread.
+
+The probe staged a synthetic attachment and a draft through two separate text edits, then undid the second edit. Both Undo and Redo were available before the switch back. The helper’s draft and attachment stayed in its own conversation. VS Code recovered both original exchanges, with an empty composer and no attachment, Undo or Redo from the other app. The local provider received exactly two model requests, both from the Go conversation.
+
+The [editor report](measurements/editor.json) records all seven app-switch checks and the three selection snapshots. The [full-screen report](measurements/full-screen.json) covers a separate document window in the same run. These reports contain only synthetic data. The permission result applies to this test machine.
+
 ## Other failure modes
 
 | Risk | Evidence and limits |
 | --- | --- |
 | Focus changes in full screen | The [second process](../Sources/NekoPane/Diagnostics/FullScreenProbe.swift) kept its full-screen document, display and active Space. Its selection stayed at UTF-16 range `[13, 5]`. Accessibility was denied and the pasteboard change count stayed fixed. |
 | Reading a protected field | [Policy tests](../Tests/NekoCoreTests/SelectionTests.swift) reject secure input and password roles before invoking the selection callback. Inspect the synthetic [attachment](design/attachment.png) and [review](design/review.png) separately. |
-| Shortcut collision or composition | [Keyboard tests](../Tests/NekoPaneTests/ShortcutTests.swift) cover an occupied global key, persistence, both languages and marked text. [Panel tests](../Tests/NekoPaneTests/PanelTests.swift) exercise marked text during refresh, keyboard routing and hiding a running answer. |
+| Shortcut collision or composition | [Keyboard tests](../Tests/NekoPaneTests/ShortcutTests.swift) cover an occupied global key, persistence, both languages and marked text. [Panel tests](../Tests/NekoPaneTests/PanelTests.swift) exercise marked text during refresh, keyboard paging without moving a draft selection and hiding a running answer. |
 | Late results and mixed contexts | [Session tests](../Tests/NekoCoreTests/ChatSessionTests.swift) exercise changes of app, draft history, deletion and interruption. [SQLite tests](../Tests/NekoCoreTests/HistoryTests.swift) reopen stored turns under their original scope. |
 | App Server crash or lost transport | [Client tests](../Tests/NekoCoreTests/CodexClientTests.swift) cover reordered notifications, cancellation before and after submission, timeouts, large streams, process death without automatic replay and malformed data. The [protocol probe](codex-probe.md) checks both real transports. |
 | Incomplete Markdown or clipped replies | [Parser tests](../Tests/NekoCoreTests/MarkdownTests.swift) compare final and incremental text. [TextKit tests](../Tests/NekoPaneTests/TranscriptTests.swift) check selection, code ranges, color contrast and scrolling. [Performance results](Benchmarks.md) cover 100,000 characters, hidden delivery and reopening, and 2,000 warm invocations. |
