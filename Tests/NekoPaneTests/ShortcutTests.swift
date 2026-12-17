@@ -58,6 +58,37 @@ struct NativeShortcutTests {
         #expect(restored.command(for: key, composing: false) == nil)
     }
 
+    @Test func shortcutEditorShowsTheCurrentBindingAndReportsConflictsInBothLanguages() throws {
+        _ = NSApplication.shared
+        for (language, title, reset, recording, conflict) in [
+            (AppLanguage.japanese, "送信", "デフォルトに戻す", "キーを押す…", "「改行」に割り当て済みです。"),
+            (.english, "Send", "Restore Defaults", "Press keys…", "Already assigned to “Insert new line”.")
+        ] {
+            let name = UUID().uuidString
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let view = ShortcutSettingsView(shortcuts: Shortcuts(defaults: defaults), language: language)
+            let window = NSWindow(contentRect: view.bounds, styleMask: .titled, backing: .buffered, defer: false)
+            window.contentView = view
+            defer { window.contentView = nil }
+            let buttons = view.subviews.compactMap { $0 as? NSButton }
+            let labels = view.subviews.compactMap { $0 as? NSTextField }
+            #expect(buttons.contains { $0.title == reset })
+            #expect(labels.contains { $0.stringValue == title })
+            let send = try #require(buttons.first { $0.title == "↩" })
+            #expect(send.accessibilityLabel()?.contains(title) == true)
+            send.performClick(nil)
+            #expect(send.title == recording)
+            view.record(Shortcut(36, .control))
+            #expect(send.title == "⌃↩")
+            #expect(send.accessibilityLabel()?.contains("⌃↩") == true)
+            send.performClick(nil)
+            view.record(Shortcut(36, .shift))
+            #expect(send.title == "⌃↩")
+            #expect(labels.contains { $0.stringValue == conflict })
+        }
+    }
+
     @Test func holdingALetterDoesNotInvokeItsModifiedSendShortcut() throws {
         _ = NSApplication.shared
         let name = UUID().uuidString

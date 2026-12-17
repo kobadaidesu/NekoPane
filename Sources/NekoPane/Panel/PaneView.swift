@@ -37,6 +37,7 @@ final class PaneView: NSView {
         indicator.style = .spinning
         indicator.controlSize = .small
         indicator.isDisplayedWhenStopped = false
+        indicator.setAccessibilityElement(false)
         selection.drawsBackground = false
         selection.hasVerticalScroller = true
         selection.autohidesScrollers = true

@@ -43,6 +43,18 @@ struct PanelTests {
         panel.sendEvent(event)
     }
 
+    @Test func composerAccessibilityLabelsMatchTheCurrentPromptAndAction() {
+        _ = NSApplication.shared
+        let composer = Composer(frame: .zero)
+        #expect(composer.editor.accessibilityLabel() == localized("Ask anything", "質問を入力"))
+        composer.configure(expanded: true, generating: true, temporary: false)
+        #expect(composer.editor.accessibilityLabel() == localized("Ask a follow-up", "続けて質問する"))
+        #expect(composer.submit.accessibilityLabel() == localized("Stop", "生成を停止"))
+        composer.configure(expanded: true, generating: false, temporary: true)
+        #expect(composer.editor.accessibilityLabel() == localized("Temporary chat", "一時チャット"))
+        #expect(composer.submit.accessibilityLabel() == localized("Send", "送信"))
+    }
+
     @Test func enterHideReopenAndFollowUpInTheSameWindow() async throws {
         _ = NSApplication.shared
         let name = UUID().uuidString

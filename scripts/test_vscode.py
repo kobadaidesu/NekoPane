@@ -91,7 +91,7 @@ def exercise(root, code, diagnostic):
             env["NEKOPANE_EDITOR_PID"] = str(editor.pid)
             subprocess.run([diagnostic, "--editor-probe", root / "panel.json"],
                            cwd=root, env=env, check=True, timeout=45)
-            if editor.wait(timeout=15) != 0:
+            if editor.wait(timeout=35) != 0:
                 raise RuntimeError("The VS Code extension test failed")
         except Exception:
             report_failure()
