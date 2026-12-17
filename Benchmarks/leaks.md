@@ -58,3 +58,11 @@ The first process failed to signal readiness. It supplied no usable count. The s
 The [first clip-view implementation](https://github.com/kobadaidesu/NekoPane/actions/runs/50058362432) passed both differential scans on the code fixture. It still [failed a different test](https://github.com/kobadaidesu/NekoPane/actions/runs/50058362405) with 5,000 Japanese paragraphs. A string ending in an emoji without a trailing newline, resuming with End, and finishing the answer all produced an empty rectangle for the last marker.
 
 [Checking after 80 ms](https://github.com/kobadaidesu/NekoPane/actions/runs/50058962979) exposed gaps of 66, 66 and 55 points between the viewport and the actual document bottom. Waiting left all three gaps unchanged. The old range request then moved the viewport to the bottom in each case. A complete answer in memory and a positive scroll position were insufficient evidence of a visible last line.
+
+### Follow the revised document height
+
+When following is active, [TranscriptView](../Sources/NekoPane/Transcript/TranscriptView.swift) now completes pending layout, reads the document height and moves the clip view if needed. The last viewport can change that height. The view allows one correction in the same layout pass. Scrolling away to read an earlier line suspends both moves.
+
+The [native regression test](https://github.com/kobadaidesu/NekoPane/actions/runs/50059447907) passed all three markers immediately and after 80 ms. It also preserved the selection and reading position while more text arrived. The [code fixture](https://github.com/kobadaidesu/NekoPane/actions/runs/50059447924) completed eleven answers in each mode. The ordinary scan held at 191 findings totaling 9,472 bytes and the logged scan at 289 totaling 18,848 bytes. Both differences were zero.
+
+The result applies to new findings in the code workload, on this Mac, after the first reply. The Japanese test checks visible geometry separately. Neither demonstrates that the entire process is free of leaks.
