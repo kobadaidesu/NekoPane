@@ -140,8 +140,12 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         defer { changingLayout = false }
         super.layout()
         needsDisplay = true
-        guard follow, bounds.height > 0, let count = text.textStorage?.length, count > 0 else { return }
-        text.scrollRangeToVisible(NSRange(location: count, length: 0))
+        guard follow, bounds.height > 0, let storage = text.textStorage, storage.length > 0 else { return }
+        // TextKit can still report the previous document height during parent layout.
+        text.layoutSubtreeIfNeeded()
+        let y = max(0, text.bounds.maxY - scroll.contentSize.height)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     @objc private func scrolled() {
