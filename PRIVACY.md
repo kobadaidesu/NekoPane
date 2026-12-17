@@ -6,7 +6,7 @@ When you send a question, NekoPane passes the text and any attached selection to
 
 The app looks up the frontmost application to restore focus and choose a conversation. The app's bundle identifier stays on your Mac. Opening the panel requires no Accessibility permission. NekoPane does not capture the screen, monitor typing in other apps, or import ChatGPT history or memory.
 
-**Ask about selected text** uses macOS Accessibility to read the selection in the focused control. The app checks for Secure Input and rejects fields marked as protected or password fields. These checks depend on what the source app reports. Check the preview before sending. Choose **Remove selection** beside the preview or in the command palette to discard it. Attaching text leaves the clipboard alone. **Copy answer** and **Copy code** replace the system clipboard.
+**Ask about selected text** uses macOS Accessibility to read the selection in the focused control. The app checks for Secure Input and rejects fields marked as protected or password fields. These checks depend on what the source app reports. Check the preview before sending. Choose **Remove attachment** beside the preview or in the command palette to discard it. Attaching text leaves the clipboard alone. **Copy answer** and **Copy code** replace the system clipboard.
 
 ## How long conversations last
 
