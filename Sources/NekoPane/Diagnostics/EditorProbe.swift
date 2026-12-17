@@ -2,6 +2,7 @@
 import AppKit
 import CoreGraphics
 import NekoCore
+import QuartzCore
 
 @MainActor
 enum EditorProbe {
@@ -130,8 +131,10 @@ enum EditorProbe {
             controller.provider = DemoProvider(chunks: chunks)
         }
         var received = 0
+        var deliveredAt: UInt64 = 0
         controller.shortcuts.registerGlobal { [weak controller] command in
             guard command == .toggle else { return }
+            deliveredAt = DispatchTime.now().uptimeNanoseconds
             received += 1
             controller?.perform(command)
         }
@@ -145,16 +148,26 @@ enum EditorProbe {
             throw Failure("Cannot register Option-Space")
         }
         let canPost = CGPreflightPostEventAccess()
+        let timing = canPost && env["NEKOPANE_TIME_SHORTCUTS"] == "1"
+
+        func postShortcut() throws -> UInt64 {
+            guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 49, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 49, keyDown: false),
+                  CGPreflightPostEventAccess(), editorIsFrontmost(), !controller.visible else {
+                throw Failure("Cannot post Option-Space to the editor fixture")
+            }
+            down.flags = .maskAlternate
+            up.flags = .maskAlternate
+            let start = DispatchTime.now().uptimeNanoseconds
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+            return start
+        }
+
         func show() async throws {
             try await wait("VS Code is not frontmost", until: editorIsFrontmost)
             if canPost {
-                for down in [true, false] {
-                    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 49, keyDown: down) else {
-                        throw Failure("Cannot construct Option-Space")
-                    }
-                    event.flags = .maskAlternate
-                    event.post(tap: .cghidEventTap)
-                }
+                _ = try postShortcut()
             } else {
                 controller.invoke()
             }
@@ -176,11 +189,52 @@ enum EditorProbe {
             try await wait("Escape did not return to VS Code") { !controller.visible && editorIsFrontmost() }
         }
 
+        func reopens(_ session: ChatSession) async throws -> [[String: Double]] {
+            guard timing else { return [] }
+            let text = transcript.displayedText
+            let turns = session.exchanges
+            var samples = [[String: Double]]()
+            func ready() -> Bool {
+                controller.visible && panel.isKeyWindow && panel.firstResponder === editor
+                    && editor.window === panel && editor.isEditable && !editor.isHiddenOrHasHiddenAncestor
+                    && !editor.visibleRect.isEmpty
+            }
+            for _ in 0..<24 {
+                try await dismiss()
+                try await Task.sleep(for: .milliseconds(180))
+                let expected = received + 1
+                let start = try postShortcut()
+                while !ready() {
+                    guard DispatchTime.now().uptimeNanoseconds - start < 3_000_000_000 else {
+                        throw Failure("Timed shortcut did not open a usable editor")
+                    }
+                    try await Task.sleep(for: .microseconds(500))
+                }
+                let key = DispatchTime.now().uptimeNanoseconds
+                panel.contentView?.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                CATransaction.flush()
+                let submitted = DispatchTime.now().uptimeNanoseconds
+                guard received == expected, deliveredAt >= start, deliveredAt <= key, ready(),
+                      controller.session === session, session.exchanges == turns, session.selection == nil,
+                      editor.string.isEmpty, transcript.displayedText == text else {
+                    throw Failure("Shortcut count, focus or conversation changed")
+                }
+                samples.append([
+                    "handlerMs": Double(deliveredAt - start) / 1e6,
+                    "keyMs": Double(key - start) / 1e6,
+                    "submissionMs": Double(submitted - start) / 1e6,
+                ])
+            }
+            return samples
+        }
+
         try await show()
         guard let chat = controller.session, chat.context == .saved(.app(bundle)), chat.selection == nil else {
             throw Failure("Expected the VS Code context without an automatic attachment")
         }
         let collapsed = panel.frame.height
+        let empty = try await reopens(chat)
         editor.insertText(DemoProvider.prompt, replacementRange: editor.selectedRange())
         try key(36, "\r")
         try await wait("Enter did not submit the question") { chat.phase == .waiting && chat.threadID != nil }
@@ -235,7 +289,7 @@ enum EditorProbe {
         }
         try await show()
         guard let reopened = controller.session, reopened.id == chat.id, !reopened.saveFailed,
-              transcript.displayedText == original, received == (canPost ? 2 : 0)
+              transcript.displayedText == original, received == (canPost ? 2 + empty.count : 0)
         else { throw Failure("Reopening lost the conversation") }
         var report: [String: Any] = [
             "context": bundle, "registered": controller.shortcuts.label(.toggle),
@@ -256,6 +310,11 @@ enum EditorProbe {
             ]
             if let failure = checks.first(where: { !$0.value }) { throw Failure("App switch failed: \(failure.key)") }
             report["appSwitch"] = checks
+        }
+        if timing {
+            let answered = try await reopens(reopened)
+            report["reopens"] = ["empty": empty, "twoTurns": answered]
+            report["hotKeyEvents"] = received
         }
         let closing = ContinuousClock.now
         try await dismiss()
