@@ -64,7 +64,8 @@ def trial(app, *, stack_logging=False):
     with tempfile.TemporaryDirectory() as folder:
         marker = Path(folder).resolve() / "ready.json"
         graph = marker.with_suffix(".memgraph")
-        env = {**os.environ, "TMPDIR": str(marker.parent)}
+        env = {key: value for key, value in os.environ.items() if not key.startswith("MallocStackLogging")}
+        env["TMPDIR"] = str(marker.parent)
         if stack_logging:
             env.update(MallocStackLogging="1", MallocStackLoggingDirectory=str(marker.parent))
         process = subprocess.Popen(
