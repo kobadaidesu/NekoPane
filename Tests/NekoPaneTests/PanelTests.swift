@@ -133,7 +133,8 @@ struct PanelTests {
         controller.open(chat, screen: screen)
         controller.perform(.pin)
         let transcript = controller.pane.transcript
-        controller.pane.layoutSubtreeIfNeeded()
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        controller.panel.displayIfNeeded()
         let scroll = try #require(transcript.subviews.compactMap { $0 as? NSScrollView }.first)
         let text = try #require(scroll.documentView as? NSTextView)
         let selection = (text.string as NSString).range(of: "ここを読む")
@@ -142,7 +143,7 @@ struct PanelTests {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 80))
         scroll.reflectScrolledClipView(scroll.contentView)
         let before = scroll.documentVisibleRect
-        try #require(before.minY > 0 && before.maxY < text.bounds.maxY - 100)
+        try #require(before.height > 0 && before.minY > 0 && before.maxY < text.bounds.maxY - 100)
         let visible = text.string
         controller.hide(restore: false)
         await provider.finish()
@@ -150,7 +151,8 @@ struct PanelTests {
         #expect(!controller.visible && text.string == visible)
 
         controller.open(chat, screen: screen)
-        controller.pane.layoutSubtreeIfNeeded()
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        controller.panel.displayIfNeeded()
         #expect(controller.pinned && controller.visible)
         #expect(text.string == "説明して\n" + opening + "and last.\n\n" + String(repeating: "回答\n", count: 40))
         #expect(text.selectedRange() == selection)
