@@ -59,7 +59,7 @@ python3 scripts/test_vscode.py "$panel" --switch-app --codex "$NEKOPANE_TEST_COD
     --output dist/evidence/editor.json
 ```
 
-The editor test uses VS Code in Applications. Pass `--download-if-missing` to use a temporary Microsoft-signed copy if needed. Omit `--codex` to test the panel with an in-memory reply. The `--switch-app` flag builds a disposable Cocoa app, brings it to the front and stages an unsent draft there before returning to VS Code. [Validation](docs/Validation.md) describes the expected results and the distinction between key events and direct invocation.
+The editor test uses VS Code in Applications. Pass `--download-if-missing` to use a temporary Microsoft-signed copy if needed. With `--codex`, the test waits about 30 seconds after the final Escape to verify that the idle server exits before NekoPane quits. Omit the flag for an in-memory reply without a child process. The `--switch-app` flag builds a disposable Cocoa app, brings it to the front and stages an unsent draft there before returning to VS Code. [Validation](docs/Validation.md) describes the expected results and the distinction between key events and direct invocation.
 
 For a visual change, check both system appearances, Increase Contrast, Reduce Motion, keyboard navigation and a Japanese input source. For a speed claim, keep the input, display, machine and build configuration fixed. Report the number of trials, median and p95 with both revisions. Separate local rendering, CLI work and remote inference.
 

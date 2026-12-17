@@ -37,6 +37,12 @@
     "serverExited": true,
     "streamedWithoutStorage": true
   },
+  "idle": {
+    "conversationPreserved": true,
+    "exitObservedSeconds": 30.216195875,
+    "hidden": true,
+    "liveAt29Seconds": true
+  },
   "leftArrowReachedGoEditor": true,
   "panel": {
     "answerHeightPt": 400,

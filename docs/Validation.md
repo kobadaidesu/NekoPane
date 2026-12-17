@@ -18,7 +18,15 @@ The test inserts text directly into the native view and dispatches Return and Es
 
 The probe staged a synthetic attachment and a draft through two separate text edits, then undid the second edit. Both Undo and Redo were available before the switch back. The helper’s draft and attachment stayed in its own conversation. VS Code recovered both original exchanges, with an empty composer and no attachment, Undo or Redo from the other app. The local provider received exactly two model requests, both from the Go conversation.
 
-The [editor report](measurements/editor.json) records all seven app-switch checks and the three selection snapshots. The [full-screen report](measurements/full-screen.json) covers a separate document window in the same run. These reports contain only synthetic data. The permission result applies to this test machine.
+The [full-screen report](measurements/full-screen.json) covers a separate document window in that run. The permission result applies to this test machine.
+
+## Release Codex while keeping the conversation
+
+[A repeat run](https://github.com/kobadaidesu/NekoPane/actions/runs/50055732338) added one check after the second Escape. The [editor report](measurements/editor.json) matched the earlier run on all seven app-switch checks and all three selection snapshots. The new `idle` section records what happened before the app quit.
+
+The diagnostic released its test shortcuts and waited. The app and its Codex relay still reported a running server at 29 seconds. After **30.216 seconds** the probe observed a clean server exit with the app still running. The hidden conversation retained the same session, two exchanges, thread ID and displayed text. This time includes the interval between checks. A pending turn, visible settings, sign-in or a temporary thread can keep the server alive.
+
+The [panel integration test](../Tests/NekoPaneTests/CodexPanelTests.swift) separately reopens a saved conversation and sends a follow-up after an explicit shutdown. A local Linux experiment combined the idle timer and a third message with stand-ins for AppKit. The real Swift client and Codex CLI delivered both earlier exchanges exactly once on restart. This passed with Swift 6.2.4 and CLI 0.172.0-alpha.2, and with Swift 6.4.4 and CLI 0.178.0. All responses came from local fixtures.
 
 ## Delete only the confirmed conversation
 
