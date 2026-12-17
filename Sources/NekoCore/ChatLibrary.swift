@@ -33,15 +33,14 @@ public final class ChatLibrary {
         if let target, let hit = cached[target], hit.context == context { return select(hit) }
         if let scope = context.savedScope, let store {
             do {
-                let items = try await store.items(in: scope)
+                let item = try await store.item(in: scope, id: target)
                 guard ticket == revision else { return nil }
-                let item = target.flatMap { identifier in items.first { $0.id == identifier } }
                 if id != nil, item == nil { return nil }
-                if let resolved = item ?? (target == nil ? items.first : nil) {
-                    if let hit = cached[resolved.id], hit.context == context { return select(hit) }
-                    let turns = try await store.exchanges(in: resolved.id, scope: scope)
+                if let item {
+                    if let hit = cached[item.id], hit.context == context { return select(hit) }
+                    let turns = try await store.exchanges(in: item.id, scope: scope)
                     guard ticket == revision else { return nil }
-                    return select(ChatSession(context: context, store: store, item: resolved, exchanges: turns))
+                    return select(ChatSession(context: context, store: store, item: item, exchanges: turns))
                 }
             } catch {
                 guard ticket == revision else { return nil }
