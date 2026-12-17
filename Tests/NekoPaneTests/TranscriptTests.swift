@@ -74,32 +74,61 @@ struct TranscriptTests {
         #expect(view.code(at: end) == nil)
     }
 
-    @Test func readingEarlierTextDisablesForcedScrollDuringGeneration() throws {
+    @Test func followingTheLastLinePausesWhileReadingAndResumesWithEnd() async throws {
         let transcript = makeView()
         let window = NSWindow(
             contentRect: transcript.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentView = transcript
+        window.orderFront(nil)
+        defer { window.close() }
         transcript.beginTurn(question: "Long answer")
         let initial = transcript.preferredHeight(width: 520, limit: 220)
         #expect(initial > 0 && initial < 220)
-        transcript.append(String(repeating: "本文とサンプルコードを確認してください。\n", count: 5_000))
+        transcript.append(String(repeating: "本文とサンプルコードを確認してください。\n", count: 5_000) + "途中👩🏽‍💻")
         #expect(transcript.preferredHeight(width: 520, limit: 220) == 220)
-        transcript.scrollToEnd()
         let scroll = try #require(transcript.subviews.compactMap { $0 as? NSScrollView }.first)
         let document = try #require(scroll.documentView as? NSTextView)
         #expect(document.textLayoutManager != nil)
         #expect(document.isSelectable)
-        #expect(scroll.documentVisibleRect.minY > 0)
 
-        scroll.contentView.scroll(to: .zero)
-        scroll.reflectScrolledClipView(scroll.contentView)
+        func checkVisible(_ suffix: String) async throws {
+            let range = (document.string as NSString).range(of: suffix)
+            try #require(range.location != NSNotFound)
+            func checkFrame() {
+                transcript.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                CATransaction.flush()
+                let previous = document.visibleRect
+                let visible = window.convertToScreen(document.convert(previous, to: nil))
+                let rect = document.firstRect(forCharacterRange: range, actualRange: nil)
+                let gap = document.bounds.maxY - previous.maxY
+                #expect(!rect.isEmpty && visible.insetBy(dx: -1, dy: -1).contains(rect),
+                        "Last marker \(rect), viewport \(visible), gap \(gap)")
+            }
+            checkFrame()
+            try await Task.sleep(for: .milliseconds(80))
+            checkFrame()
+        }
+        try await checkVisible("👩🏽‍💻")
+        let bottom = scroll.documentVisibleRect.minY
+        try #require(bottom > scroll.contentSize.height)
+        let selection = NSRange(location: 0, length: 4)
+        document.setSelectedRange(selection)
+        transcript.movePage(up: true)
         let before = scroll.documentVisibleRect.minY
-        transcript.append("最終行")
-        transcript.finish()
+        try #require(before < bottom)
+        transcript.append("\n" + String(repeating: "続き\n", count: 40) + "再開")
         transcript.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
         #expect(abs(scroll.documentVisibleRect.minY - before) < 1)
+        transcript.scrollToEnd()
+        try await checkVisible("再開")
+        transcript.append("\n" + String(repeating: "次\n", count: 40) + "最終行")
+        transcript.finish()
+        try await checkVisible("最終行")
         #expect(transcript.displayedText.hasSuffix("最終行\n"))
-        window.contentView = nil
+        #expect(document.selectedRange() == selection)
     }
 
     @Test func codeTintTracksTheVisibleRowsAcrossDistantJumps() throws {

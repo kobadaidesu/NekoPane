@@ -11,7 +11,7 @@ enum DiagnosticRun {
         guard let mode = arguments.first else { return false }
         if mode == "--full-screen-probe" { return true }
         return ["--screenshots", "--profile-scroll", "--editor-probe", "--panel-performance",
-                "--measure-idle", "--measure-with-codex", "--measure-after-stream",
+                "--measure-idle", "--measure-with-codex", "--measure-after-stream", "--measure-leaks",
                 "--measure-preloaded", "--measure-first-frame", "--measure-preloaded-frame", "--measure-combined"].contains(mode)
     }
 
@@ -54,7 +54,15 @@ enum DiagnosticRun {
     }
 
     private static func measure(_ app: NekoDelegate, arguments: [String], marker: URL) async throws {
-        app.shortcuts.registerGlobal { [weak app] command in app?.controller.perform(command) }
+        signal(SIGTERM, SIG_IGN)
+        let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        stop.setEventHandler { Task { @MainActor in await finish(app, status: 0) } }
+        stopSource = stop
+        stop.resume()
+
+        if arguments[0] != "--measure-leaks" {
+            app.shortcuts.registerGlobal { [weak app] command in app?.controller.perform(command) }
+        }
         var characters = 0
         var firstFrame: Double?
         switch arguments[0] {
@@ -78,14 +86,25 @@ enum DiagnosticRun {
             }
         case "--measure-after-stream":
             characters = try await PanelPerformance.renderAndHide(app.controller)
+        case "--measure-leaks":
+            guard arguments.count == 2 else { throw Failure("Expected a readiness path") }
+            characters = try await PanelPerformance.renderAndHide(app.controller)
+            try writeMarker(marker.appendingPathExtension("warm"), characters: characters)
+            let next = await Task.detached { FileHandle.standardInput.readData(ofLength: 1) }.value
+            guard next == Data([1]) else { throw Failure("Missing allocation baseline") }
+            for _ in 0..<10 {
+                let retained = { [weak previous = app.controller.session] in previous != nil }
+                guard retained() else { throw Failure("Missing previous session") }
+                characters += try await PanelPerformance.renderAndHide(app.controller)
+                guard !retained() else { throw Failure("Discarded session is still alive") }
+            }
         default: throw Failure("Unknown measurement")
         }
 
-        signal(SIGTERM, SIG_IGN)
-        let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        stop.setEventHandler { Task { @MainActor in await finish(app, status: 0) } }
-        stopSource = stop
-        stop.resume()
+        try writeMarker(marker, characters: characters, firstFrame: firstFrame)
+    }
+
+    private static func writeMarker(_ marker: URL, characters: Int, firstFrame: Double? = nil) throws {
         var state: [String: Any] = [
             "pid": getpid(), "ready": true, "footprintBytes": try PanelPerformance.footprint(),
             "streamedCharacters": characters

@@ -14,6 +14,7 @@ on:
       - 'scripts/profile_scroll.py'
       - 'Benchmarks/StyleBenchmark.swift'
       - 'Benchmarks/style.sh'
+      - 'Benchmarks/leaks.py'
       - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
@@ -43,7 +44,18 @@ jobs:
           panel=$(scripts/diagnostics.sh)
           test -x "$panel"
           echo "PANEL=$panel" >> "$GITHUB_ENV"
+      - name: Check discarded chats and new leaks over ten more 100,000-character replies
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          set -o pipefail
+          python3 Benchmarks/leaks.py "$PANEL" | tee dist/evidence/leaks.json
+      - name: Repeat the leak check with allocation logging
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          set -o pipefail
+          python3 Benchmarks/leaks.py "$PANEL" --stack-logging | tee dist/evidence/leaks-logged.json
       - name: Exercise a Go question and a follow-up
+        if: "!cancelled() && steps.build.outcome == 'success'"
         id: demo
         run: '"$PANEL" --screenshots dist/evidence/demo -AppleLanguages "(ja)"'
       - name: Measure panel latency and verify a 100,000-character reply
