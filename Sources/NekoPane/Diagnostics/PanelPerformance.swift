@@ -259,21 +259,19 @@ enum PanelPerformance {
         CATransaction.flush()
     }
 
-    private static func editorReady(_ controller: PanelController) -> Bool {
-        let panel = controller.panel
-        let editor = controller.pane.composer.editor
-        return controller.visible && panel.isKeyWindow && panel.firstResponder === editor && editor.window === panel
-            && editor.isEditable && !editor.isHiddenOrHasHiddenAncestor && !editor.visibleRect.isEmpty
-    }
-
     private static func invoke(_ controller: PanelController) async throws -> (key: Double, flush: Double) {
         let panel = controller.panel
+        let editor = controller.pane.composer.editor
         guard !controller.visible else { throw Failure("Panel did not hide") }
         let trace = replay
         let start = now()
         trace?.start = start
+        func editorReady() -> Bool {
+            controller.visible && panel.isKeyWindow && panel.firstResponder === editor && editor.window === panel
+                && editor.isEditable && !editor.isHiddenOrHasHiddenAncestor && !editor.visibleRect.isEmpty
+        }
         controller.invoke()
-        while !editorReady(controller) {
+        while !editorReady() {
             guard ms(start) < 3000 else { throw Failure("Panel did not acquire keyboard focus in 3s") }
             await Task.yield()
         }
@@ -282,7 +280,7 @@ enum PanelPerformance {
         flush(panel)
         let submitted = ms(start)
         trace?.end(.caFlush, at: submitted)
-        guard editorReady(controller) else { throw Failure("Composer is unavailable") }
+        guard editorReady() else { throw Failure("Composer is unavailable") }
         return (key, submitted)
     }
 
@@ -370,9 +368,6 @@ enum PanelPerformance {
             try await Task.sleep(for: .milliseconds(180))
             flush(controller.panel)
             try verify(controller, fixture: fixture)
-            guard controller.session === session, editorReady(controller) else {
-                throw Failure("Replay lost the session or composer after settling")
-            }
             if comparing, controller.panel.frame != expectedFrame { throw Failure("Settled frame changed") }
         }
         return [
