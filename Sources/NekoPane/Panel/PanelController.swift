@@ -32,6 +32,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var renderedSessionID: UUID?
     private var displayedPhase: ChatSession.Phase?
     private var pendingText = ""
+    private var cadence = StreamCadence()
     private var redraw: Task<Void, Never>?
     private var copied: Task<Void, Never>?
     private var noticeHandler: (() -> Void)?
@@ -276,6 +277,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         switch update {
         case .began(let question):
+            cadence = StreamCadence()
             clearNotice()
             signposter.emitEvent("Submit")
             pane.transcript.beginTurn(question: question.text)
@@ -283,17 +285,10 @@ final class PanelController: NSObject, NSWindowDelegate {
             resize(animated: true)
         case .delta(let chunk):
             pendingText.append(chunk)
-            if displayedPhase != .streaming {
-                flushText()
-            } else if redraw == nil {
-                let hz = min(120, max(30, panel.screen?.maximumFramesPerSecond ?? 60))
-                redraw = Task { [weak self] in
-                    do { try await Task.sleep(for: .nanoseconds(1_000_000_000 / hz)) } catch { return }
-                    self?.flushText()
-                }
-            }
+            scheduleText()
         case .replace(let full):
             cancelRedraw()
+            cadence.record()
             pane.transcript.replaceAnswer(full)
             refresh()
             resize()
@@ -309,7 +304,23 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    private func scheduleText() {
+        let hz = panel.screen?.maximumFramesPerSecond ?? 60
+        guard let deadline = cadence.deadline(now: .now, hz: hz) else {
+            flushText()
+            return
+        }
+        guard redraw == nil else { return }
+        redraw = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, tolerance: .zero, clock: .continuous) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            self?.flushText()
+        }
+    }
+
     private func invalidatePendingText() {
+        cadence = StreamCadence()
         if !pendingText.isEmpty { renderedSessionID = nil }
         cancelRedraw()
     }
@@ -324,6 +335,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         guard !pendingText.isEmpty else { return }
         let chunk = pendingText
         cancelRedraw()
+        cadence.record()
         pane.transcript.append(chunk)
         if session?.phase == .streaming, displayedPhase != .streaming { refresh() }
         resize()
