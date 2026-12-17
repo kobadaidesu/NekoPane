@@ -123,13 +123,19 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func makeClient(_ path: URL?) -> CodexClient {
-        let missing = directory.appendingPathComponent("NoCodexInstalled")
-        return CodexClient(executable: path ?? missing, home: directory.appendingPathComponent("Codex"))
+        CodexClient(executable: path, home: directory.appendingPathComponent("Codex"))
+    }
+
+    private static func isExecutable(_ path: String) -> Bool {
+        var directory: ObjCBool = false
+        let fm = FileManager.default
+        return path.hasPrefix("/") && fm.fileExists(atPath: path, isDirectory: &directory)
+            && !directory.boolValue && fm.isExecutableFile(atPath: path)
     }
 
     static func locateCLI(defaults: UserDefaults) -> URL? {
         if let saved = defaults.string(forKey: "codexPath") {
-            return FileManager.default.isExecutableFile(atPath: saved) ? URL(fileURLWithPath: saved) : nil
+            return isExecutable(saved) ? URL(fileURLWithPath: saved) : nil
         }
         let standard = [
             "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
@@ -137,18 +143,24 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ]
         let environment = ProcessInfo.processInfo.environment["PATH"]?.split(separator: ":") ?? []
         let fromPath = environment.filter { $0.hasPrefix("/") }.map { String($0) + "/codex" }
-        return (standard + fromPath).first(where: FileManager.default.isExecutableFile(atPath:))
+        return (standard + fromPath).first(where: { isExecutable($0) })
             .map { URL(fileURLWithPath: $0) }
     }
 
+    func signOut() async throws {
+        try controller.library.checkServerChange()
+        try await cli.logout()
+    }
+
     func selectCLI(_ url: URL?) async throws {
-        guard !controller.library.hasActiveTurns, !controller.library.hasTemporaryThread else { throw ChatFailure.busy }
-        if let url, !FileManager.default.isExecutableFile(atPath: url.path) { throw ChatFailure.unavailable }
-        await cli.shutdown()
+        try controller.library.checkServerChange()
+        if let url, !Self.isExecutable(url.path) { throw ChatFailure.unavailable }
+        let oldClient = cli
         defaults.set(url?.path, forKey: "codexPath")
         executable = Self.locateCLI(defaults: defaults)
         cli = makeClient(executable)
         controller.provider = cli
+        await oldClient?.shutdown()
     }
 
     func panelChanged() {
@@ -173,7 +185,10 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             idleShutdown?.cancel()
             idleShutdown = nil
         } else if idleShutdown == nil {
-            idleShutdown = Task { [weak self] in
+            idleShutdown = Task { [weak self, client = cli] in
+                let running = await client?.isRunning == true
+                guard !Task.isCancelled else { return }
+                guard running else { self?.idleShutdown = nil; return }
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 guard let self else { return }
                 self.idleShutdown = nil

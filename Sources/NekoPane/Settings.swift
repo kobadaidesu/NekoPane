@@ -3,8 +3,7 @@ import NekoCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum PreferencesTab { case general, account, shortcuts, pet
-}
+enum PreferencesTab { case general, account, shortcuts, pet }
 
 @MainActor
 final class SettingsWindow: NSWindowController, NSWindowDelegate {
@@ -79,13 +78,8 @@ private final class Options: ObservableObject {
         path = app.executable?.path ?? ""
     }
 
-    func setMode(_ mode: ChatMode) {
-        self.mode = mode
-        app.controller.switchMode(mode)
-    }
-
     func setModel(_ model: String) {
-        currentModel = model
+        if currentModel != model { currentModel = model }
         app.controller.model = model.isEmpty ? nil : model
         app.defaults.set(app.controller.model, forKey: "model")
     }
@@ -162,7 +156,7 @@ private final class Options: ObservableObject {
 
     func logout() {
         run {
-            try await self.app.cli.logout()
+            try await self.app.signOut()
             self.waitingForLogin = false
             self.signedIn = false
             self.models = []
@@ -205,8 +199,8 @@ private final class Options: ObservableObject {
             }
             do { try await operation() }
             catch ChatFailure.busy {
-                accountMessage = localized("Finish the active answers and leave temporary chat first.",
-                                           "生成を終了し、一時チャットを閉じてください。")
+                accountMessage = localized("Finish generating and start a new chat to end your temporary session first.",
+                                           "生成を終了してください。一時チャットは新規会話を開始すると終了します。")
             } catch ChatFailure.protocolError {
                 accountMessage = localized("Check the Codex version. Keep the NekoPane profile free of custom instructions.",
                                            "Codex のバージョンを確認し、NekoPane の専用設定に独自の指示を置かないでください。")
@@ -237,6 +231,8 @@ private struct Preferences: View {
             pet.tabItem { Label(localized("Pet", "ペット"), systemImage: "cat") }.tag(PreferencesTab.pet)
         }
         .frame(width: 510, height: 510)
+        .onChange(of: options.mode) { _, mode in options.app.controller.switchMode(mode) }
+        .onChange(of: options.currentModel) { _, model in options.setModel(model) }
         .onChange(of: options.tab) { _, tab in
             if tab == .account { options.refreshAccount() }
         }
@@ -245,7 +241,7 @@ private struct Preferences: View {
     private var general: some View {
         Form {
             Section {
-                Picker(localized("Conversation", "会話"), selection: Binding(get: { options.mode }, set: options.setMode)) {
+                Picker(localized("Conversation", "会話"), selection: $options.mode) {
                     ForEach(ChatMode.allCases, id: \.self) { mode in Text(mode.label).tag(mode) }
                 }
                 Text(localized("Per-app context uses the app identifier to find your last chat. NekoPane never sends the app identifier or reads your screen.",
@@ -256,8 +252,8 @@ private struct Preferences: View {
                     .foregroundStyle(.secondary)
             }
             Section(localized("Selected text", "選択テキスト")) {
-                Text(localized("Only the selection shortcut asks for text. Review or remove the attachment before sending.",
-                               "専用ショートカットでのみ選択範囲を読み取ります。送信前に内容を確認、削除できます。"))
+                Text(localized("NekoPane reads selected text only when you ask to attach it. Review or remove the attachment before sending.",
+                               "添付を選んだときだけ、選択範囲を読み取ります。送信前に内容を確認、削除できます。"))
                 Button(localized("Open Accessibility Settings", "アクセシビリティ設定を開く")) {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                         NSWorkspace.shared.open(url)
@@ -288,7 +284,7 @@ private struct Preferences: View {
                     Button(localized("Refresh", "再確認"), action: options.refreshAccount)
                 }
                 if !options.models.isEmpty {
-                    Picker(localized("Model", "モデル"), selection: Binding(get: { options.currentModel }, set: options.setModel)) {
+                    Picker(localized("Model", "モデル"), selection: $options.currentModel) {
                         Text(localized("Codex default", "Codex の既定値")).tag("")
                         ForEach(options.models, id: \.self) { Text($0).tag($0) }
                     }
