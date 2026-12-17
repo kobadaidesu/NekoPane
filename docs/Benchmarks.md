@@ -6,6 +6,44 @@ We ran the comparisons on 17 December 2026 on GitHub Actions `macos-26`, macOS 2
 
 Times in the tables are **p50 / p95 in milliseconds** unless stated otherwise. Percentiles use the nearest rank. With 10 or 11 observations the p95 is the maximum. The linked TSV files include sample counts, extrema, workflow run numbers and PR head commits. GitHub Actions tests the proposed merge with the base at the time of the run.
 
+## Recheck on the 0.1.0 development build
+
+Three jobs used identical app sources, including the [correction for the last line of a long answer](../Benchmarks/leaks.md#follow-the-revised-document-height). The third used the [packaged revision](Release.md#check-the-distribution-files). The warm, partial and unseen columns end at client submission. The last two columns cover 120 scroll steps on the main thread.
+
+| Revision and warm sample | Empty panel | Over 50 ms | Partial, 21 reopens | Unseen, 10 reopens | Scroll CPU | Over 8.33 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [5ea9241 · 200 calls](https://github.com/kobadaidesu/NekoPane/actions/runs/50059447924) | 8.05 / 18.13 | 0 | 29.24 / 47.28 | 64.33 / 90.51 | 7.42 / 12.27 | 41 |
+| [9ca9c47 · 200 calls](https://github.com/kobadaidesu/NekoPane/actions/runs/50060825780) | 13.62 / 33.01 | 6 | 32.47 / 47.77 | 78.71 / 144.76 | 6.83 / 9.31 | 24 |
+| [3385609 · 200 calls](https://github.com/kobadaidesu/NekoPane/actions/runs/50062218550) | 11.13 / 23.52 | 2 | 35.61 / 50.89 | 83.45 / 115.24 | 8.03 / 14.07 | 55 |
+
+Across these [600 warm invocations](measurements/panel.tsv), eight submissions exceeded 50 ms. Three of 63 partial reopens crossed that threshold when only the last 2,720 characters arrived while hidden. All 30 reopens exceeded it when all 100,000 characters arrived while hidden. Both replay tests return to the same session with the question already present.
+
+The [scroll callbacks](measurements/scroll.tsv) ran at 57.15, 60.07 and 42.36 per second respectively. The last job had a 195.45 ms maximum callback gap. The main thread used at most 17.36 ms of CPU in any interval in that trial. Time off the CPU accounts for most of the longest gap. The display-link counters cannot identify its cause.
+
+### Another 2,000 invocations
+
+In a separate [extended run](https://github.com/kobadaidesu/NekoPane/actions/runs/50060957953) on `9ca9c47`, the key editor was ready in **6.89 / 20.19 ms** after five warm-ups. Submission took **8.80 / 21.97 ms**, ranging from 4.29 to 78.46 ms. Three of 2,000 submissions exceeded 50 ms. The first 500 took 7.98 / 19.73 ms and the last 500 took 9.28 / 24.37 ms.
+
+UI footprint at 0, 500, 1,000, 1,500 and 2,000 opens was 21.38, 21.84, 21.69, 21.99 and 21.91 MB. The final increase was 524,288 bytes. These five observations cannot establish a leak or rule one out. The same process then reopened partial replies in 23.83 / 29.05 ms and fully unseen replies in 56.98 / 306.78 ms. Main-thread scroll CPU was 6.39 / 11.62 ms, with 22 of 120 intervals above 8.33 ms.
+
+### Idle cost after the same answer
+
+The [repeat study](https://github.com/kobadaidesu/NekoPane/actions/runs/50060918367) on `9ca9c47` started 11 fresh apps per mode. It waited eight seconds, then sampled about 20 seconds with the [Darwin sampler](../Benchmarks/IdleUsage.swift). Each cell is p50 / p95. The answer came from a local script. In the last three rows the same trials included a real, signed-out Codex 0.178.0 child after initialization.
+
+| Process or mode | CPU (% of one core) | Ending footprint (MB) |
+| --- | ---: | ---: |
+| Menu only | 0.114 / 0.165 | 10.50 / 10.54 |
+| Hidden answer without Codex | 0.186 / 0.255 | 30.72 / 31.89 |
+| Hidden answer with Codex, UI only | 0.139 / 0.175 | 31.25 / 31.84 |
+| Codex only, same trials | 0.179 / 0.300 | 20.92 / 21.15 |
+| Both processes, summed within each trial | **0.268 / 0.395** | **52.24 / 52.83** |
+
+In the [33 launches](measurements/steady-repeat.tsv), all UI samples and all 11 combined samples stayed below 0.5% CPU. The largest gap between the two process reads was 0.050 ms. Neither process provided a usable energy delta. The UI stayed under 50 MB of physical footprint. The two processes together exceeded 50 MB. The [process snapshots](#resident-cost-and-first-use) give separate RSS and early-startup figures.
+
+The extended run also included [88 process measurements](measurements/processes-repeat.tsv). In the 11 menu-only trials with a two-second settle and ten-second sample, launch to readiness took 342.35 / 549.63 ms. CPU was 0.782 / 0.982%. With an eight-second settle and 60-second sample, CPU was 0.050 / 0.067% and RSS was 67.03 / 67.06 MB. The app reported 10.52 / 10.60 MB of physical footprint at readiness in the longer trials. RSS counts shared mappings.
+
+On that host the first invocation through submission took 187.79 / 279.84 ms with deferred creation and 102.50 / 163.93 ms with preloading. With the answer hidden and Codex still running, the early ten-second window showed 177.46 / 178.00 MB of summed RSS and 1.090 / 1.467% combined CPU. Initial one-minute load averages were 43.59 at the start of the shorter trials and 1.51 at the start of the longer ones. Both timing and host load differed.
+
 ## From invocation to a usable editor
 
 The [panel probe](../Sources/NekoPane/Diagnostics/PanelPerformance.swift) starts the clock at `invoke()`. A warm trial uses the same empty temporary chat, hides the panel between calls and discards five warm-ups. The key-editor milestone requires a visible key panel with its editor first responder. Submission includes layout, `displayIfNeeded` and `CATransaction.flush()`. It omits the OS hotkey path and physical scanout.
@@ -108,7 +146,45 @@ The native fixture includes a fenced Swift example, Japanese text and emoji. The
 | Append one chunk to the transcript | 391 | 0.61 / 1.53 |
 | Append, resize, lay out and force submission after each chunk | 391 | 16.97 / 31.20 |
 
-The last two rows are a stress test that bypasses normal batching. The first three include the session. Hidden work avoids layout, leaving parsing, styling and layout of the unseen answer for reopening. Never add component medians together to predict end-to-end latency. A useful next trace separates TextKit’s first viewport, scrolling to the end and window submission on the same invocation.
+The last two rows are a stress test that bypasses normal batching. The first three include the session. Hidden work avoids layout, leaving parsing, styling and layout of the unseen answer for reopening. Never add component medians together to predict end-to-end latency.
+
+### Where a fully unseen reply spends its time
+
+A [diagnostic run](https://github.com/kobadaidesu/NekoPane/actions/runs/50064251120) timed twelve consecutive intervals in each of ten reopens. The [individual samples](measurements/reopen.tsv) sum to the key-editor time after the first nine intervals and to the submission time after all twelve. Each sample uses the original question and the full unread answer. The probe checked the last line and copyable code after the 180 ms settling interval.
+
+| Wall time during reopening | p50 / p95 (ms) |
+| --- | ---: |
+| Parse Markdown and find syntax spans | 17.58 / 21.86 |
+| Style and prepare the storage edit | 4.78 / 5.55 |
+| Replace characters in live text storage | 2.32 / 3.07 |
+| Resize and set the responder | 14.76 / 22.93 |
+| Bring the panel forward | 3.96 / 4.57 |
+| From that call returning to observing the key editor | 8.98 / 173.37 |
+| Entire invocation through key-editor readiness | **52.25 / 232.07** |
+| Entire invocation through submission | **54.74 / 232.19** |
+
+Parsing was the longest interval in nine trials. Parsing, styling and transfer together took 24.51 ms at p50. Their share of time to submission was 45.2% at p50, computed within each trial. The first trial took 232.19 ms, including 173.37 ms between ordering the panel front and observing the key editor. That interval includes callbacks and scheduling. These wall clocks cannot assign all of it to keyboard focus. AppKit can also lay out and draw inside earlier calls.
+
+In a [second run](https://github.com/kobadaidesu/NekoPane/actions/runs/50065635278), submission took 75.60 / 202.10 ms. Parsing and resizing each led in five reopens. That job reported a [separate leak finding](../Benchmarks/leaks.md#why-we-keep-the-differential-gate). In a [repeat on main](https://github.com/kobadaidesu/NekoPane/actions/runs/50066401752), submission took 80.13 / 332.96 ms. Resizing led in six trials, parsing in three and the interval after bringing the panel forward in one. Across all three jobs, a faster parser alone cannot bring every case below 50 ms.
+
+To repeat, run `"$(scripts/diagnostics.sh)" --panel-performance /tmp/nekopane-panel.json` on a disposable Mac desktop with a fresh output path. Read `reply.replayPhaseOrder` and `reply.replaySamples`. The normal build excludes these marks.
+
+### Scanning code in a fully unseen answer
+
+The [scanner](../Sources/NekoCore/Markdown/MarkdownStyles.swift) recognizes simple ASCII identifiers, integers and line comments directly. Quoted strings, decimals and non-ASCII words send the entire line through the existing regular expression. This keeps the ranges in UTF-16 units even when a comment contains Japanese text or emoji.
+
+In [one Mac process](https://github.com/kobadaidesu/NekoPane/actions/runs/50067609717) we alternated the original expression (A) and the scanner with fallback (B). After ten visible and ten hidden trials, we ran twelve blocks of ABBA. Each of these [48 reopens](measurements/scanner.tsv) had a new question and 100,000 characters delivered entirely while hidden. The fixture contains 4,000 code rows and 11,997 syntax spans. The probe checked the active session, selected strategy, answer, copyable code and final marker.
+
+| 24 adjacent pairs | Expression only | Scanner with fallback | Pairs faster with scanner |
+| --- | ---: | ---: | ---: |
+| Parse and locate syntax spans | 21.89 / 32.83 | 4.68 / 7.38 | 24 |
+| Style the text | 5.40 / 8.50 | 5.50 / 8.21 | 14 |
+| Entire invocation through key-editor readiness | 65.31 / 99.76 | 45.65 / 71.90 | 23 |
+| Entire invocation through submission | 71.81 / 101.45 | 51.49 / 80.96 | 23 |
+
+Submission exceeded 50 ms in 24 control trials and 14 scanner trials. This fixture favors the scanner. A line full of decimals incurs a preliminary check and still needs the expression. The [regression test](../Tests/NekoCoreTests/MarkdownTests.swift) for a 100,000-character identifier followed by a quoted argument covers a separate ICU limit. We changed the repeated word class to `[\w]*` after this comparison. That case does not occur in the timed fixture.
+
+To reproduce the pairs, run the panel command above at [the comparison commit](https://github.com/kobadaidesu/NekoPane/commit/13b272618635b1bc205566518e4a2370418b3149) and read `reply.tokenComparison`. The current app has no strategy switch.
 
 ### Reopening while a reply finishes
 
@@ -140,6 +216,17 @@ The first run’s [separate controls](measurements/scroll.tsv) reached 52.17 and
 **Why keep the paragraph walk?** We [tested a shortcut](https://github.com/kobadaidesu/NekoPane/actions/runs/50050509858) at [`f488e13`](https://github.com/kobadaidesu/NekoPane/commit/f488e139cf3d6254fd01523e54905308a3ac8a40). When both viewport edges lie inside the same code fence, the background can skip the middle paragraphs. Both processes produced matching background pixels at all 81 scroll steps in a separate mixed document. During the timed scroll, the shortcut applied to zero of 480 draws in one process and 160 of 480 in the other.
 
 Each process ran two rounds of walk, shortcut, shortcut, walk. Across [eight adjacent pairs](measurements/edge-lookup.tsv), the median of the per-trial CPU p50s went from 6.61 to 6.30 ms. The median of the p95s rose from 9.59 to 9.99 ms. Only three pairs improved at p95. We kept the existing walk. The next target is styled text layout.
+
+### The first scroll in a fresh process
+
+The [three jobs above](#recheck-on-the-010-development-build) also ran the [profile script](../scripts/profile_scroll.py) separately from the panel timings. Each process opened the same 100,000-character fixture, waited for expansion and performed six warm-up callbacks before the first 120-step scroll. The script ran the full background, two trials without the background and the full background again. [The per-process results](measurements/first-scroll.tsv) show a difference in elapsed time that the CPU counter misses.
+
+| Six fresh processes per variant | Shortest maximum gap | Median maximum gap | Longest maximum gap |
+| --- | ---: | ---: | ---: |
+| With the code background | 583.48 ms | 849.62 ms | 933.72 ms |
+| Without the background or its geometry walk | 19.54 ms | 60.17 ms | 114.32 ms |
+
+In the six full trials no interval used more than 19.67 ms of main-thread CPU. Background drawing took 0.95 to 1.18 ms at p95. In three separate processes, the macOS `sample` tool found `CABackingStoreSynchronize` in 117 of 446, 161 of 591 and 120 of 563 main-thread samples. The stacks include a wait for Core Animation. They do not identify the layer or tie a sampled stack to a particular gap.
 
 ### Building the attributed text
 
