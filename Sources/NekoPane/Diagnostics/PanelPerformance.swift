@@ -87,7 +87,52 @@ enum PanelPerformance {
             .write(to: output, options: .atomic)
     }
 
-    static func renderAndHide(_ controller: PanelController) async throws -> Int {
+    @MainActor
+    final class TextControl {
+        static var active: TextControl?
+        private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 652, height: 400),
+                                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        private let text: NSTextView
+
+        init(modern: Bool) {
+            let scroll = NSScrollView(frame: NSRect(origin: .zero, size: panel.frame.size))
+            scroll.hasVerticalScroller = true
+            text = NSTextView(usingTextLayoutManager: modern)
+            text.frame = scroll.contentView.bounds
+            text.minSize = .zero
+            text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            text.isVerticallyResizable = true
+            text.isHorizontallyResizable = false
+            text.autoresizingMask = .width
+            text.textContainer?.heightTracksTextView = false
+            text.textContainer?.widthTracksTextView = true
+            text.isEditable = false
+            text.isSelectable = true
+            text.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+            scroll.documentView = text
+            panel.contentView = scroll
+            panel.center()
+        }
+
+        func run() async throws -> Int {
+            let source = Fixture().source
+            panel.orderFrontRegardless()
+            text.string = ""
+            for part in 1...4 {
+                text.string = String(source.prefix(part * 25_000))
+                panel.contentView?.layoutSubtreeIfNeeded()
+                text.scrollRangeToVisible(NSRange(location: text.string.utf16.count, length: 0))
+                panel.displayIfNeeded()
+                CATransaction.flush()
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard text.string == source, panel.isVisible else { throw Failure("Control did not render") }
+            panel.orderOut(nil)
+            return source.count
+        }
+    }
+
+    static func renderAndHide(_ controller: PanelController, checkEnd: Bool = true) async throws -> Int {
         controller.switchMode(.temporary)
         _ = try await invoke(controller)
         if controller.session?.exchanges.isEmpty == false { controller.perform(.newChat) }
@@ -98,7 +143,7 @@ enum PanelPerformance {
         try await Task.sleep(for: .milliseconds(180))
         flush(controller.panel)
         guard !session.busy, session.lastAnswer == fixture.source else { throw Failure("Missing text") }
-        try verify(controller, fixture: fixture)
+        if checkEnd { try verify(controller, fixture: fixture) }
         controller.hide(restore: false)
         return fixture.source.count
     }

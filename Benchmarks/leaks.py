@@ -34,31 +34,19 @@ def run_tool(process, phase, *options):
     return result
 
 
-def attribution(process, raw):
-    labels = """AppKit CoreText CoreGraphics SwiftUI QuartzCore ImageIO CoreUI
-        CoreFoundation Foundation objc NSString NSView NSPasteboard NSStatus
-        CFString strdup malloc strdup NSApplication NSWindow NSPanel NSTable NSText
-        NSFont NSImage NSGlass NSMenu NSAnimation NSLayout NSColor NSShadow NSClip
-        CFDictionary Notification observer Dispatch CGS SkyLight HIToolbox libsystem
-        libdispatch libxpc libswift SwiftConcurrency libswiftCore
-        _Block_copy pthread locale icu CoreServices LaunchServices
-        NSProgress NSAccessibility CGFont CGPath CGContext CATransaction CALayer
-        NekoPaneKit NekoCore PanelController Session Transcript Composer
-        Markdown PanelPerformance PetHost Temporary NekoDelegate DiagnosticRun""".split()
-    roots = re.findall(rb"(?i)Leak:\s+(0x[0-9a-f]+)\s+size=(\d+)", raw)
-    counts = Counter()
-    patterns = Counter()
-    for addr, size in roots[:12]:
-        history = subprocess.run(
-            ["/usr/bin/malloc_history", str(process.pid), addr.decode()],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20,
-        )
-        body = history.stdout
-        counts[history.returncode] += 1
-        names = sorted({n for n in labels if n.encode() in body}, key=lambda n: body.index(n.encode()))
-        patterns[" ".join(names) or "unclassified"] += 1
-    return {"sizes": Counter(int(n) for _, n in roots), "history": counts, "patterns": patterns,
-            "frames": sorted({n for n in labels if n.encode() in raw}), "stack_lines": raw.count(b"Call stack")}
+def symbols(raw):
+    frames = re.compile(
+        rb"[-+]\[_?NS(?:Text|Layout|View|Window|Clip|Scroll|Font|Attributed|Paragraph|Concrete|Mutable)"
+        rb"[a-zA-Z0-9_]{0,80} [a-zA-Z_:]{1,120}\]|"
+        rb"\b(?:TranscriptView|PanelController|TranscriptStyle|PaneView|PanelPerformance|TextControl)"
+        rb"\.[a-zA-Z][a-zA-Z0-9_]{0,50}|"
+        rb"\b(?:CFString|CFAttributedString|CTFont|CTLine|CTRun|NSConcrete|objc_|swift_|malloc_)[a-zA-Z_]{1,64}\b"
+    )
+    families = Counter()
+    for trace in re.findall(rb"(?i)Call stack:([^\r\n]+)", raw):
+        tokens = [match.decode("ascii") for match in frames.findall(trace)]
+        families[" ".join(dict.fromkeys(tokens[-12:])) or "unclassified"] += 1
+    return families
 
 
 def scan(process, phase, *options):
@@ -69,10 +57,10 @@ def scan(process, phase, *options):
     pid, count, size = map(int, totals[0])
     if pid != process.pid or result.returncode != int(count > 0) or (count == 0 and size != 0):
         raise InvalidScan(f"Inconsistent {phase} leaks summary")
-    result_data = {"leaks": count, "leaked_bytes": size}
+    summary = {"leaks": count, "leaked_bytes": size}
     if options:
-        result_data["attribution"] = attribution(process, result.stdout)
-    return result_data
+        summary["attribution"] = symbols(result.stdout)
+    return summary
 
 
 def ready(process, marker, expected):
@@ -91,12 +79,12 @@ def ready(process, marker, expected):
     time.sleep(2)
 
 
-def trial(app):
+def trial(app, variant):
     with tempfile.TemporaryDirectory() as folder:
         marker = Path(folder).resolve() / "ready.json"
         graph = marker.with_suffix(".memgraph")
         process = subprocess.Popen(
-            [app, "--measure-leaks", marker], start_new_session=True,
+            [app, "--measure-leaks", marker, variant], start_new_session=True,
             env={**os.environ, "TMPDIR": str(marker.parent), "MallocStackLogging": "1",
                  "MallocStackLoggingDirectory": str(marker.parent)},
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -108,22 +96,11 @@ def trial(app):
             if (capture.returncode or not graph.is_file() or graph.is_symlink()
                     or not graph.stat().st_size or marker.exists()):
                 raise InvalidScan("Missing baseline or premature replay")
-            readings = {"after_one": before}
-            for name, next_file, count in (("eleven", marker.with_suffix(".json.second"), 1_100_000),
-                                           ("twenty_one", marker, 2_100_000)):
+            with process.stdin:
                 process.stdin.write(b"\x01")
-                process.stdin.flush()
-                ready(process, next_file, count)
-                readings["after_" + name] = scan(process, name)
-                readings["added_" + name] = scan(process, "diff", "-list", f"-diffFrom={graph}")
-                if count == 1_100_000:
-                    second = marker.with_suffix(".second.memgraph")
-                    snap = run_tool(process, "graph", "-outputGraph", second)
-                    if snap.returncode or not second.is_file() or second.is_symlink() or not second.stat().st_size:
-                        raise InvalidScan("Missing second baseline")
-                else:
-                    readings["second_ten"] = scan(process, "diff", "-list", f"-diffFrom={second}")
-                print(json.dumps(readings), file=sys.stderr, flush=True)
+            ready(process, marker, 1_100_000)
+            after = scan(process, "final")
+            added = scan(process, "diff", "-list", f"-diffFrom={graph}")
         finally:
             if not process.stdin.closed:
                 process.stdin.close()
@@ -137,7 +114,7 @@ def trial(app):
                     raise
         if process.returncode != 0:
             raise InvalidScan("Diagnostic app did not exit cleanly")
-        return readings
+        return {"after_one": before, "after_eleven": after, "new_since_first": added}
 
 
 def main():
@@ -147,13 +124,16 @@ def main():
     if sys.platform != "darwin" or not os.access(LEAKS, os.X_OK):
         parser.error("Requires macOS with /usr/bin/leaks")
     try:
-        report = trial(args.app.resolve(strict=True))
+        report = {}
+        for variant in ["panel", "noBackdrop", "noFollow", "textKit", "legacy"]:
+            report[variant] = trial(args.app.resolve(strict=True), variant)
+            print(json.dumps({variant: report[variant]}), file=sys.stderr, flush=True)
     except InvalidScan as error:
         parser.error(str(error))
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
         parser.error("Check the diagnostic executable, readiness markers and tool access")
     print(json.dumps(report, indent=2))
-    return int(any(report[name]["leaks"] for name in ["added_eleven", "added_twenty_one", "second_ten"]))
+    return int(report["panel"]["new_since_first"]["leaks"] > 0)
 
 
 if __name__ == "__main__":

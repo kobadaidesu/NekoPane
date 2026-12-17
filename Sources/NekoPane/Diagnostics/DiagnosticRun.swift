@@ -85,14 +85,22 @@ enum DiagnosticRun {
         case "--measure-after-stream":
             characters = try await PanelPerformance.renderAndHide(app.controller)
         case "--measure-leaks":
-            characters = try await PanelPerformance.renderAndHide(app.controller)
-            for checkpoint in ["warm", "second"] {
-                try writeMarker(marker.appendingPathExtension(checkpoint), characters: characters)
-                let next = await Task.detached { FileHandle.standardInput.readData(ofLength: 1) }.value
-                guard next == Data([1]) else { throw Failure("Missing allocation baseline") }
-                for _ in 0..<10 {
-                    characters += try await PanelPerformance.renderAndHide(app.controller)
-                }
+            guard arguments.count == 3 else { throw Failure("Missing control") }
+            let mode = arguments[2]
+            let plain = mode == "textKit" || mode == "legacy" ? PanelPerformance.TextControl(modern: mode == "textKit") : nil
+            PanelPerformance.TextControl.active = plain
+            if mode == "noBackdrop" { ScrollProfile.active = ScrollProfile(.noBackdrop) }
+            if mode == "noFollow" { app.controller.pane.transcript.skipFollowing = true }
+            func trial() async throws -> Int {
+                if let plain { return try await plain.run() }
+                return try await PanelPerformance.renderAndHide(app.controller, checkEnd: mode != "noFollow")
+            }
+            characters = try await trial()
+            try writeMarker(marker.appendingPathExtension("warm"), characters: characters)
+            let next = await Task.detached { FileHandle.standardInput.readData(ofLength: 1) }.value
+            guard next == Data([1]) else { throw Failure("Missing allocation baseline") }
+            for _ in 0..<10 {
+                characters += try await trial()
             }
         default: throw Failure("Unknown measurement")
         }

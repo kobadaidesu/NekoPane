@@ -135,12 +135,19 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         layoutSubtreeIfNeeded()
     }
 
+    #if NEKOPANE_DIAGNOSTICS
+    var skipFollowing = false
+    #endif
+
     override func layout() {
         changingLayout = true
         defer { changingLayout = false }
         super.layout()
         needsDisplay = true
         guard follow, bounds.height > 0, let count = text.textStorage?.length, count > 0 else { return }
+        #if NEKOPANE_DIAGNOSTICS
+        if skipFollowing { return }
+        #endif
         text.scrollRangeToVisible(NSRange(location: count, length: 0))
     }
 
