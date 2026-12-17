@@ -67,6 +67,7 @@ enum PanelPerformance {
         }
         let fixture = Fixture()
         let probe = ScrollProfile(variant)
+        try probe.install(on: controller.pane.transcript)
         ScrollProfile.active = probe
         let fixtureStart = CACurrentMediaTime()
         guard let job = controller.session?.send(Question("Fixture"), via: fixture),
@@ -89,6 +90,7 @@ enum PanelPerformance {
         var passes = [[String: Any]]()
         for _ in 0..<(probe.comparing ? 2 : 1) {
             let metrics = try await pacedScroll(scroll, screen: screen)
+            try probe.checkLayer(in: controller.pane.transcript)
             guard original == text.string else { throw Failure("Text changed in profile") }
             passes.append(["scroll": metrics, "drawing": probe.report()])
         }
@@ -105,6 +107,8 @@ enum PanelPerformance {
                 "screenMaximumHz": screen.maximumFramesPerSecond, "backingScale": Double(screen.backingScaleFactor),
                 "viewportWidthPt": Double(scroll.documentVisibleRect.width),
                 "viewportHeightPt": Double(scroll.documentVisibleRect.height),
+                "wantsLayer": controller.pane.transcript.wantsLayer,
+                "hasLayer": controller.pane.transcript.layer != nil,
                 "sourceCharacters": fixture.source.count, "codeRoundTrip": true, "endMarkerVisible": true,
             ]
         } else {

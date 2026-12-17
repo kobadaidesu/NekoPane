@@ -258,28 +258,62 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         func fill() {
             guard !block.isNull else { return }
             let rect = convert(block.offsetBy(dx: origin.x, dy: origin.y), from: text)
-            NSColor.labelColor.withAlphaComponent(0.055).setFill()
             #if NEKOPANE_DIAGNOSTICS
             if let probe = ScrollProfile.active, probe.comparing {
                 let painted = rect.insetBy(dx: 0, dy: -3)
+                probe.edges.append([Double(bounds.minY - painted.minY), Double(painted.maxY - bounds.maxY)])
                 if painted.minY + 8 < bounds.minY, painted.maxY - 8 > bounds.maxY {
                     probe.interiors += 1
                     if probe.variant == .paintRect, let context = NSGraphicsContext.current {
+                        NSColor.labelColor.withAlphaComponent(0.055).setFill()
                         context.cgContext.fill(painted.intersection(bounds.insetBy(dx: 0, dy: -1)))
                         probe.rectangles += 1
                         block = .null
                         return
                     }
                 }
+                if probe.variant == .paintLayer {
+                    probe.fillLayer(painted, in: bounds)
+                    block = .null
+                    return
+                }
+                if probe.variant == .paintInterior, probe.setup != nil,
+                   let context = NSGraphicsContext.current {
+                    NSColor.labelColor.withAlphaComponent(0.055).setFill()
+                    context.cgContext.fill(CGRect(x: painted.minX, y: bounds.minY - 1,
+                                                  width: painted.width, height: bounds.height + 2))
+                    probe.rectangles += 1
+                    block = .null
+                    return
+                }
                 probe.rounded += 1
             }
             #endif
+            NSColor.labelColor.withAlphaComponent(0.055).setFill()
             NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: -3), xRadius: 8, yRadius: 8).fill()
             block = .null
         }
         _ = manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
             #if NEKOPANE_DIAGNOSTICS
             ScrollProfile.active?.fragments += 1
+            if let probe = ScrollProfile.active, probe.comparing,
+               fragment.rangeInElement.location.compare(range.endLocation) != .orderedAscending,
+               let active, !block.isNull, block.maxY >= visible.maxY - origin.y,
+               block.maxY <= visible.maxY - origin.y + 5 {
+                probe.adjacent += 1
+                if let paragraph = fragment.textElement as? NSTextParagraph {
+                    let line = paragraph.attributedString
+                    if line.length > 0, line.attribute(TranscriptStyle.codeGroup, at: 0, effectiveRange: nil) as? String == active {
+                        probe.matching += 1
+                        if fragment.state == .layoutAvailable {
+                            probe.laidOut += 1
+                            if fragment.layoutFragmentFrame.minY == block.maxY, fragment.layoutFragmentFrame.height > 0 {
+                                probe.contiguous += 1
+                            }
+                        }
+                    }
+                }
+            }
             #endif
             guard fragment.rangeInElement.location.compare(range.endLocation) == .orderedAscending else { return false }
             let frame = fragment.layoutFragmentFrame
