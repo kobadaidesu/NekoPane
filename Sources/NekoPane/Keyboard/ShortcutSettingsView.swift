@@ -44,11 +44,13 @@ final class ShortcutSettingsView: NSView {
     override func layout() {
         super.layout()
         let step = min(30, floor((bounds.height - 74) / CGFloat(rows.count)))
+        let buttonHeight = min(23, max(0, step - 2))
         let width = bounds.width - 36
         var y: CGFloat = 12
         for row in rows {
             row.label.frame = NSRect(x: 18, y: y + (step - 18) / 2, width: width - 138, height: 18)
-            row.button.frame = NSRect(x: bounds.width - 148, y: y + (step - 23) / 2, width: 132, height: 23)
+            row.button.frame = NSRect(x: bounds.width - 148, y: y + (step - buttonHeight) / 2,
+                                      width: 132, height: buttonHeight)
             y += step
             if row.command == .attach {
                 divider.frame = NSRect(x: 18, y: y + 3, width: width, height: 1)
