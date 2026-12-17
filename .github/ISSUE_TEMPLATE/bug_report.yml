@@ -1,0 +1,43 @@
+name: Bug report
+description: Describe a reproducible interruption or unexpected result
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is public. Use invented text. Omit login links, tokens, paths, real selections, full logs and screenshots of private data.
+        For a security concern, use GitHub's private reporting option when available. Otherwise ask only for a confidential contact channel.
+  - type: input
+    id: version
+    attributes:
+      label: NekoPane version or commit
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: macOS version and processor
+      placeholder: "macOS 26, Apple silicon"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Relevant setup
+      description: Include the Codex CLI version for chat issues. For input or display issues, include the keyboard source, foreground app, display setup and full-screen state.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce with synthetic content
+      placeholder: |
+        1. Open a test document in TextEdit.
+        2. Press Option-Space.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what you expected
+      description: Include how often this happens and any workaround.
+    validations:
+      required: true

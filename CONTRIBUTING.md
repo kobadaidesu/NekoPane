@@ -1,0 +1,66 @@
+# Contribute to NekoPane
+
+Start with the small interruption you want to remove. For example, “Escape hides my draft when I’m still choosing a Japanese conversion candidate.” A short recording or steps with invented text help us reproduce it. Reports in English and Japanese are welcome.
+
+## Build a local copy
+
+Use a Mac with Xcode 26 and the current command line tools. Open `Package.swift` in Xcode or work from Terminal.
+
+```sh
+git clone https://github.com/kobadaidesu/NekoPane.git
+cd NekoPane
+swift test
+scripts/build.sh
+open dist/NekoPane.app
+```
+
+Use a separate development account on your Mac for interactive testing with a clean history. The normal app uses your persistent NekoPane profile. The [release guide](docs/Release.md) covers signing and packaging.
+
+On Linux, install Swift 6, `pkg-config` and SQLite development headers. `swift test` builds the portable [NekoCore](Sources/NekoCore) tests there. A native macOS run is still required for panel behavior.
+
+## Run a test that covers the change
+
+| If you change | Start here |
+| --- | --- |
+| Context, history or turn order | `swift test --filter ChatSessionTests` and `swift test --filter roundTripAFullExchange` |
+| Markdown or text layout | `swift test --filter aHundredThousandCharacters` and, on macOS, `swift test --filter TranscriptTests` |
+| Shortcuts, focus or composition | `swift test --filter defaultShortcuts` and, on macOS, `swift test --filter PanelTests` |
+| Session transport | [Codex protocol checks](docs/codex-probe.md) and the loopback commands below |
+| Pet drawing or import | [Sprite sheet contract](docs/Pets.md) and `swift test --filter sheet` |
+| Startup or idle work | [Resource sampling](Benchmarks/resources.md) and the panel diagnostics below |
+
+Run `swift test` for the full suite. Installed-CLI and loopback tests need explicit setup. Install the [official CLI](https://developers.openai.com/codex/cli) and use Python 3.11 or later. CI pins its CLI version in [ci-codex.sh](scripts/ci-codex.sh). The examples assume the native binary is on your path. If your installer provides a Node.js launcher, use the absolute path to the bundled native executable for `NEKOPANE_TEST_CODEX`.
+
+```sh
+export NEKOPANE_TEST_CODEX="$(command -v codex)"
+python3 scripts/probe_codex.py
+python3 scripts/test_codex_behavior.py
+python3 scripts/test_codex_client.py --codex "$NEKOPANE_TEST_CODEX"
+# Also run this on a Mac with a logged-in desktop
+python3 scripts/test_codex_client.py --panel --codex "$NEKOPANE_TEST_CODEX"
+```
+
+The loopback tests use a disposable CLI profile, a simulated account and local answers. They require no ChatGPT credentials. The account and response fixtures cannot verify an actual subscription.
+
+### Exercise a panel on macOS
+
+Quit the normal app first to free its shortcuts. Run on a disposable desktop with synthetic content. The diagnostic build has its own temporary profile. It can open windows, change focus and send test input. Use the [panel workflow](.github/workflows/panel.yml) for the isolated VS Code test.
+
+```sh
+panel="$(scripts/diagnostics.sh)"
+mkdir -p dist/evidence
+"$panel" --screenshots dist/evidence/demo -AppleLanguages "(ja)"
+"$panel" --panel-performance dist/evidence/panel.json
+```
+
+For a visual change, check both system appearances, Increase Contrast, Reduce Motion, keyboard navigation and a Japanese input source. For a speed claim, keep the input, display, machine and build configuration fixed. Report the number of trials, median and p95 with both revisions. Separate local rendering, CLI work and remote inference.
+
+## Send a pull request
+
+1. Create a branch from `main`. Keep independent changes separate.
+2. For a bug, reproduce the failure and add a regression test where possible.
+3. Describe the user-visible change, affected systems, tradeoffs, tests and unverified cases. Include a synthetic screenshot for a visual change.
+4. Check `git diff --check` and review staged files for private content. Omit user paths, account data, real selections, traces, chat databases and signing material.
+5. Open a pull request and respond to review. Recheck the revised commit after any fix.
+
+Use original or clearly licensed code and art. Explain the origin and license of any new asset. Contributions follow the [MIT license](LICENSE). Keep vulnerability details private. If GitHub’s confidential reporting option is unavailable, open an issue asking for a private contact channel without disclosing the issue itself.
