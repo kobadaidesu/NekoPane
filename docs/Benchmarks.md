@@ -66,7 +66,7 @@ The tree sums RSS and CPU across a stable set of processes in each trial, then t
 
 The same job ran 2,000 warm opens after five warm-ups. The key editor was ready in 8.09 / 22.21 ms. Client submission took **11.36 / 25.16 ms**, with seven samples over 50 ms and a maximum of 91.32 ms. The first and last sets of 500 took 7.44 / 21.39 and 14.23 / 25.40 ms respectively. Median latency increased within this run. A longer trace with pauses between invocations could distinguish host contention from a growing cost in the app.
 
-UI footprint at 0, 500, 1,000, 1,500 and 2,000 cycles was 21.32, 21.47, 21.74, 21.84 and 21.79 MB. The final increase was 475,136 bytes. This burst tests repeated use. A day of normal use and leak detection answer different questions.
+UI footprint at 0, 500, 1,000, 1,500 and 2,000 cycles was 21.32, 21.47, 21.74, 21.84 and 21.79 MB. The final increase was 475,136 bytes. This burst tests repeated use. A [separate leak check](../Benchmarks/leaks.md) tracks discarded conversations and new unreachable allocations across eleven 100,000-character answers. Neither test covers a full day of use.
 
 ## Streaming while the display refreshes
 

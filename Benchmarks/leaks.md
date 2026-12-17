@@ -1,0 +1,39 @@
+# Check memory after repeated long answers
+
+Use a Mac with a desktop session, Xcode 26 and Python 3.11 or later. Run the commands at the repository root. The panel will appear and disappear repeatedly.
+
+```sh
+panel=$(scripts/diagnostics.sh)
+python3 Benchmarks/leaks.py "$panel"
+python3 Benchmarks/leaks.py "$panel" --stack-logging
+```
+
+Each [measurement](leaks.py) starts its own diagnostic child. The child uses temporary settings, synthetic text and a disposable database. It registers no global shortcuts. The second command enables malloc stack logging in the child. This changes allocation sizes and timing. Compare results within each configuration.
+
+1. Open a temporary conversation, stream 100,000 characters in 391 chunks and hide the panel. The probe verifies the stored answer, the full code block and the last line’s position before hiding.
+2. After two seconds, read the live `leaks` totals and write a private baseline memory graph. The child waits for a byte on standard input before the next reply.
+3. Repeat ten times with new conversations in the same process. A weak reference must show that each prior session went away. This detects a session kept alive by an application reference, which the allocator can still consider reachable.
+4. Wait two seconds and collect the final totals. Use `leaks -diffFrom` to count new findings relative to the graph. A simple subtraction can hide new allocations when earlier ones disappear.
+
+A successful scan prints aggregate counts and byte totals. Exit **0** means no new findings, **1** means new findings and **2** means the run was invalid. A missing graph, incomplete answer, retained session or unclean shutdown invalidates the run. The tool removes its temporary directory and never publishes graph contents. Do not attach memory graphs or allocation logs to public bug reports.
+
+## Why we compare the same process
+
+On the [hosted Mac](../docs/Benchmarks.md), a [minimal AppKit control](https://github.com/kobadaidesu/NekoPane/actions/runs/50044711326) already reported 288 allocations totaling 18,816 bytes with logging enabled. An idle NekoPane process reported 287 and a separate process with one long answer reported 288. Those counts alone cannot show whether repeated answers cause growth.
+
+The [first differential run](https://github.com/kobadaidesu/NekoPane/actions/runs/50049032208) found nine new allocations totaling 144 bytes without logging. [Two batches with logging](https://github.com/kobadaidesu/NekoPane/actions/runs/50052265959) produced 38 new allocations totaling 1,216 bytes followed by 31 totaling 992 bytes. The earlier jobs failed their strict checks.
+
+## Narrowing the source
+
+[Six fresh processes](https://github.com/kobadaidesu/NekoPane/actions/runs/50054367216) used malloc stack logging on macOS 26.7.3, arm64. Each row is one comparison after one answer and ten further answers. The original panel called `scrollRangeToVisible` with a zero-length range at the end of the text during layout.
+
+| Change from the original panel | New findings | Bytes |
+| --- | ---: | ---: |
+| Original | 32 | 1,024 |
+| Skip custom code backgrounds | 37 | 1,184 |
+| Skip the code and final geometry check | 36 | 1,152 |
+| Also skip automatic following | 0 | 0 |
+
+All 105 allocation traces in the first three rows included `TranscriptView.layout`, an AppKit content-height update, TextKit's estimate of the text container size and enumeration of text elements. The fourth row lost the ability to follow the answer. It served as a control only.
+
+Two other processes used a plain text view in a scroll view. They replaced the entire string four times per answer with increasingly long prefixes. TextKit 2 yielded one new 32-byte finding in a different viewport path. The legacy text system yielded none. Those two controls used different editing operations from the panel. They cannot establish whether switching text systems would help.
