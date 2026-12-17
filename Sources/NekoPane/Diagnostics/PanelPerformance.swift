@@ -157,7 +157,27 @@ enum PanelPerformance {
         var start: UInt64 = 0
         private var marks: [(Phase, Double)] = []
 
-        init() { marks.reserveCapacity(Phase.allCases.count) }
+        enum Strategy: String { case display, coalesce, lineCap }
+        let strategy: Strategy
+        var usedLineCap = false
+        private var heightEnd: Double?
+        private var frameEnd: Double?
+
+        init(_ strategy: Strategy) {
+            self.strategy = strategy
+            marks.reserveCapacity(Phase.allCases.count)
+        }
+
+        func beforeFrame() { heightEnd = PanelPerformance.ms(start) }
+        func afterFrame() { frameEnd = PanelPerformance.ms(start) }
+
+        func resizeDurations() throws -> [String: Double] {
+            guard let begin = marks.first(where: { $0.0 == .finishAndControls })?.1,
+                  let end = marks.first(where: { $0.0 == .resizeAndResponder })?.1,
+                  let heightEnd, let frameEnd, begin <= heightEnd, heightEnd <= frameEnd, frameEnd <= end,
+                  usedLineCap == (strategy == .lineCap) else { throw Failure("Unexpected hidden frame path") }
+            return ["height": heightEnd - begin, "setFrame": frameEnd - heightEnd, "responder": end - frameEnd]
+        }
 
         func end(_ phase: Phase, at elapsed: Double? = nil) {
             marks.append((phase, elapsed ?? PanelPerformance.ms(start)))
@@ -215,8 +235,12 @@ enum PanelPerformance {
         let trace = replay
         let start = now()
         trace?.start = start
+        func editorReady() -> Bool {
+            controller.visible && panel.isKeyWindow && panel.firstResponder === editor && editor.window === panel
+                && editor.isEditable && !editor.isHiddenOrHasHiddenAncestor && !editor.visibleRect.isEmpty
+        }
         controller.invoke()
-        while !controller.visible || !panel.isKeyWindow || panel.firstResponder !== editor {
+        while !editorReady() {
             guard ms(start) < 3000 else { throw Failure("Panel did not acquire keyboard focus in 3s") }
             await Task.yield()
         }
@@ -225,8 +249,7 @@ enum PanelPerformance {
         flush(panel)
         let submitted = ms(start)
         trace?.end(.caFlush, at: submitted)
-        guard editor.window === panel, editor.isEditable, !editor.isHiddenOrHasHiddenAncestor,
-              !editor.visibleRect.isEmpty, panel.isKeyWindow else { throw Failure("Composer is unavailable") }
+        guard editorReady() else { throw Failure("Composer is unavailable") }
         return (key, submitted)
     }
 
@@ -262,13 +285,22 @@ enum PanelPerformance {
     private static func replayTrials(_ controller: PanelController, fixture: Fixture) async throws -> [String: Any] {
         _ = try await invoke(controller)
         var visible = [Double](), hidden = [Double]()
-        var reopen: [(key: Double, flush: Double, phases: [String: Double])] = []
+        var reopen: [(key: Double, flush: Double, phases: [String: Double], resize: [String: Double])] = []
         let view = controller.pane.transcript
-        for index in 0..<20 {
+        // All six orders. Removing lineCap leaves display, coalesce, coalesce, display.
+        let orders: [ReplayTrace.Strategy] = [
+            .display, .coalesce, .lineCap, .lineCap, .coalesce, .display,
+            .display, .lineCap, .coalesce, .coalesce, .lineCap, .display,
+            .lineCap, .display, .coalesce, .coalesce, .display, .lineCap,
+        ]
+        var comparisons = [[String: Any]]()
+        var expectedFrame: NSRect?
+        for index in 0..<(20 + 4 * orders.count) {
+            let comparing = index >= 20
             controller.perform(.newChat)
             guard let session = controller.session,
                   let job = session.send(Question("Fixture"), via: fixture) else { throw Failure("Send failed") }
-            let inBackground = index.isMultiple(of: 2)
+            let inBackground = comparing || index.isMultiple(of: 2)
             if inBackground { controller.hide(restore: false) }
             let initial = view.displayedText
             let start = now()
@@ -280,11 +312,20 @@ enum PanelPerformance {
             }
             if inBackground {
                 guard !controller.visible, view.displayedText == initial else { throw Failure("Hidden UI changed") }
-                hidden.append(elapsed)
-                let trace = ReplayTrace()
+                let trace = ReplayTrace(comparing ? orders[(index - 20) % orders.count] : .display)
                 let sample = try await $replay.withValue(trace) { try await invoke(controller) }
                 guard controller.session === session else { throw Failure("Replay session changed") }
-                reopen.append((sample.key, sample.flush, try trace.durations()))
+                let phases = try trace.durations()
+                let resize = try trace.resizeDurations()
+                if comparing {
+                    comparisons.append([
+                        "strategy": trace.strategy.rawValue, "invokeToKeyEditorMs": sample.key,
+                        "invokeToFlushMs": sample.flush, "phaseMs": phases, "resizeMs": resize,
+                    ])
+                } else {
+                    hidden.append(elapsed)
+                    reopen.append((sample.key, sample.flush, phases, resize))
+                }
             } else {
                 visible.append(elapsed)
             }
@@ -292,14 +333,20 @@ enum PanelPerformance {
             try await Task.sleep(for: .milliseconds(180))
             flush(controller.panel)
             try verify(controller, fixture: fixture)
+            if comparing {
+                if let expectedFrame, expectedFrame != controller.panel.frame { throw Failure("Replay frame changed") }
+                expectedFrame = controller.panel.frame
+            }
         }
         return [
             "visibleDeltasThroughFlushMs": summary(visible), "hiddenDeltasThroughCompletionMs": summary(hidden),
             "replayInvokeToKeyEditorMs": summary(reopen.map(\.key)),
             "replayInvokeToFlushMs": summary(reopen.map(\.flush)), "unchangedWhileHidden": true,
             "replayPhaseOrder": ReplayTrace.Phase.allCases.map(\.rawValue),
+            "resizeComparison": comparisons,
             "replaySamples": reopen.map {
-                ["invokeToKeyEditorMs": $0.key, "invokeToFlushMs": $0.flush, "phaseMs": $0.phases] as [String: Any]
+                ["invokeToKeyEditorMs": $0.key, "invokeToFlushMs": $0.flush,
+                 "phaseMs": $0.phases, "resizeMs": $0.resize] as [String: Any]
             },
             "replayMethod": "Ordered wall intervals partition invoke through CA flush. "
                 + "AppKit may lay out and draw inside earlier calls. Code and end marker checked after settling.",
