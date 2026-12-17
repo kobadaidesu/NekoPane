@@ -26,8 +26,6 @@ extension PanelPerformance {
     static func pacedScroll(_ scroll: NSScrollView, screen: NSScreen) async throws -> [String: Any] {
         let clip = scroll.contentView
         let origin: CGFloat = 4800
-        let requested = CACurrentMediaTime()
-        var warmupMs = 0.0
         clip.scroll(to: NSPoint(x: 0, y: origin))
         scroll.reflectScrolledClipView(clip)
         var warmup = 6
@@ -38,10 +36,7 @@ extension PanelPerformance {
         var position = origin
         try await FrameDriver().run(on: screen) { link in
             if warmup > 0 { warmup -= 1; return false }
-            if previous == nil {
-                ScrollProfile.active?.beginScroll()
-                warmupMs = (CACurrentMediaTime() - requested) * 1000
-            }
+            if previous == nil { ScrollProfile.active?.reset() }
             let start = CACurrentMediaTime()
             let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             let period = link.targetTimestamp - link.timestamp
@@ -71,7 +66,7 @@ extension PanelPerformance {
             if prepared >= link.targetTimestamp { lateFinish += 1 }
             return false
         }
-        var report: [String: Any] = [
+        return [
             "startPt": Double(origin), "stepPt": 48, "steps": work.count,
             "callbackHz": 1000 * Double(gaps.count) / gaps.reduce(0, +),
             "scheduledPeriodMs": summary(periods), "callbackIntervalMs": summary(gaps),
@@ -79,15 +74,6 @@ extension PanelPerformance {
             "scrollAndLayoutWallMs": summary(work), "estimatedSkippedSlots": skipped,
             "startedPastTarget": lateStart, "preparedPastTarget": lateFinish,
         ]
-        if ScrollProfile.active?.comparing == true, let i = gaps.indices.max(by: { gaps[$0] < gaps[$1] }) {
-            report["positionAndWarmupMs"] = warmupMs
-            report["over50msSteps"] = gaps.indices.filter { gaps[$0] > 50 }.map { $0 + 1 }
-            report["longestGap"] = [
-                "afterStep": i + 1, "callbackIntervalMs": gaps[i], "mainThreadCPUMs": intervalCPU[i],
-                "scrollAndLayoutWallMs": work[i], "scrollAndLayoutCPUms": workCPU[i],
-            ] as [String: Any]
-        }
-        return report
     }
 
     private struct Stream: AnswerProvider {

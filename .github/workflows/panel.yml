@@ -12,7 +12,6 @@ on:
       - 'scripts/test_codex_client.py'
       - 'scripts/test_full_screen.py'
       - 'scripts/profile_scroll.py'
-      - 'scripts/backdrop_timing.py'
       - 'Benchmarks/StyleBenchmark.swift'
       - 'Benchmarks/style.sh'
       - 'Benchmarks/leaks.py'
@@ -69,9 +68,6 @@ jobs:
       - name: Compare styled scrolling with two controls
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/profile_scroll.py "$PANEL" dist/evidence
-      - name: Isolate backdrop fills during setup and two consecutive scrolls
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        run: python3 scripts/backdrop_timing.py "$PANEL" dist/evidence
       - name: Compare row and block styling in the same AppKit process
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: |
