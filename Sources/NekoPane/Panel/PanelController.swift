@@ -34,7 +34,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var pendingText = ""
     private var cadence = StreamCadence()
     #if NEKOPANE_DIAGNOSTICS
-    var measureOriginalBuffer = false
+    enum ProbeSchedule: String { case relative, deadline, twoFrames }
+    var probeSchedule = ProbeSchedule.deadline
     #endif
     private var redraw: Task<Void, Never>?
     private var copied: Task<Void, Never>?
@@ -289,7 +290,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case .delta(let chunk):
             pendingText.append(chunk)
             #if NEKOPANE_DIAGNOSTICS
-            if measureOriginalBuffer {
+            if probeSchedule == .relative {
                 if displayedPhase != .streaming {
                     flushText()
                 } else if redraw == nil {
@@ -322,7 +323,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func scheduleText() {
-        let hz = panel.screen?.maximumFramesPerSecond ?? 60
+        var hz = panel.screen?.maximumFramesPerSecond ?? 60
+        #if NEKOPANE_DIAGNOSTICS
+        if probeSchedule == .twoFrames { hz = min(hz, 120) / 2 }
+        #endif
         guard let deadline = cadence.deadline(now: .now, hz: hz) else {
             flushText()
             return

@@ -19,16 +19,21 @@ extension PanelPerformance {
             guard let current = controller.session else { throw Failure("Lost the pacing session") }
             controller.open(current, screen: screen)
             defer {
-                controller.measureOriginalBuffer = false
+                controller.probeSchedule = .deadline
                 controller.hide(restore: false)
             }
-            for index in 0..<6 {
-                for original in index.isMultiple(of: 2) ? [true, false] : [false, true] {
+            let orders: [[PanelController.ProbeSchedule]] = [
+                [.relative, .deadline, .twoFrames], [.twoFrames, .deadline, .relative],
+                [.deadline, .twoFrames, .relative], [.relative, .twoFrames, .deadline],
+                [.twoFrames, .relative, .deadline], [.deadline, .relative, .twoFrames],
+            ]
+            for (index, order) in orders.enumerated() {
+                for schedule in order {
                     controller.perform(.newChat)
-                    controller.measureOriginalBuffer = original
+                    controller.probeSchedule = schedule
                     var trial = try await pacedReply(controller, scroll: scroll, screen: screen)
-                    trial["strategy"] = original ? "relative" : "deadline"
-                    trial["pair"] = index
+                    trial["strategy"] = schedule.rawValue
+                    trial["round"] = index
                     comparisons.append(trial)
                 }
             }
