@@ -40,6 +40,7 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         text.isSelectable = true
         text.isRichText = true
         text.allowsUndo = false
+        text.linkTextAttributes = [.foregroundColor: TranscriptStyle.link, .underlineStyle: 0]
         text.delegate = self
         text.setAccessibilityLabel(TranscriptStyle.japanese ? "会話" : "Conversation")
         scroll.documentView = text

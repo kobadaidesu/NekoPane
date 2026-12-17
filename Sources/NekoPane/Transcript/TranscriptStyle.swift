@@ -8,6 +8,21 @@ enum TranscriptStyle {
     static let margin = NSSize(width: 18, height: 10)
     static let japanese = Locale.preferredLanguages.first?.hasPrefix("ja") == true
 
+    private static func ink(light: UInt32, dark: UInt32) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        }
+    }
+
+    private static let keyword = ink(light: 0x7F288A, dark: 0xE796FF)
+    private static let number = link
+    private static let literal = ink(light: 0x9B252B, dark: 0xFF9495)
+    private static let function = ink(light: 0x00656A, dark: 0x78DFE7)
+    private static let comment = ink(light: 0x535C62, dark: 0xB8C3CC)
+    static let link = ink(light: 0x0059AC, dark: 0x81BFFF)
+
     private static let bodyFont = NSFont.systemFont(ofSize: 14.5)
     private static let codeFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     private static let emphasisFont = NSFontManager.shared.convert(bodyFont, toHaveTrait: .italicFontMask)
@@ -39,7 +54,7 @@ enum TranscriptStyle {
         style[.paragraphStyle] = paragraph
         return style
     }()
-    private static let code = attributes(codeFont, left: 12, after: 0, spacing: 1.5)
+    private static let code = attributes(codeFont, left: 12, after: 0, spacing: 2)
     private static let codeHeading = attributes(
         .systemFont(ofSize: 11.5, weight: .medium), color: .secondaryLabelColor, left: 12, after: 5
     )
@@ -84,7 +99,7 @@ enum TranscriptStyle {
             content = language.isEmpty ? (japanese ? "コード" : "Code") : language
             if sealed {
                 let copy = japanese ? "コードをコピー" : "Copy code"
-                content += "     "
+                content += "    "
                 copyRange = NSRange(location: output.length + content.utf16.count, length: copy.utf16.count)
                 content += copy
             }
@@ -113,11 +128,11 @@ enum TranscriptStyle {
             return [.font: codeFont, .backgroundColor: NSColor.labelColor.withAlphaComponent(0.07)]
         case .strike: return [.strikethroughStyle: NSUnderlineStyle.single.rawValue]
         case .link(let link): return [.link: link]
-        case .keyword: return [.foregroundColor: NSColor.systemPurple]
-        case .number: return [.foregroundColor: NSColor.systemBlue]
-        case .string: return [.foregroundColor: NSColor.systemRed]
-        case .comment: return [.foregroundColor: NSColor.secondaryLabelColor]
-        case .function: return [.foregroundColor: NSColor.systemTeal]
+        case .keyword: return [.foregroundColor: keyword]
+        case .number: return [.foregroundColor: number]
+        case .string: return [.foregroundColor: literal]
+        case .comment: return [.foregroundColor: comment]
+        case .function: return [.foregroundColor: function]
         }
     }
 }

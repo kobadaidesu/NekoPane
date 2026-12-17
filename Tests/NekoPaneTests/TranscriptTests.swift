@@ -73,4 +73,40 @@ struct TranscriptTests {
         #expect(transcript.displayedText.hasSuffix("最終行\n"))
         window.contentView = nil
     }
+
+    @Test func syntaxHasReadableContrastInBothAppearances() throws {
+        let transcript = makeView()
+        transcript.beginTurn(question: "Sample")
+        transcript.append("```go\nfunc main() { fmt.Println(\"Hello\", 42) // Go\n}\n```")
+        transcript.finish()
+        let scroll = try #require(transcript.subviews.compactMap { $0 as? NSScrollView }.first)
+        let text = try #require(scroll.documentView as? NSTextView)
+        let storage = try #require(text.textStorage)
+        let string = storage.string as NSString
+        func luminance(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGFloat {
+            func linear(_ x: CGFloat) -> CGFloat {
+                x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try #require(NSAppearance(named: name))
+            let gray: CGFloat = name == .aqua ? 0.94 : 0.16
+            let background = luminance(gray, gray, gray)
+            var colors = Set<String>()
+            for token in ["func", "Println", "Hello", "42", "//"] {
+                let offset = string.range(of: token).location
+                try #require(offset != NSNotFound)
+                let dynamic = try #require(storage.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? NSColor)
+                var resolved: NSColor?
+                appearance.performAsCurrentDrawingAppearance { resolved = dynamic.usingColorSpace(.sRGB) }
+                let rgb = try #require(resolved)
+                colors.insert(rgb.description)
+                let ink = luminance(rgb.redComponent, rgb.greenComponent, rgb.blueComponent)
+                let ratio = (max(ink, background) + 0.05) / (min(ink, background) + 0.05)
+                #expect(ratio >= 4.5)
+            }
+            #expect(colors.count >= 4)
+        }
+    }
 }
