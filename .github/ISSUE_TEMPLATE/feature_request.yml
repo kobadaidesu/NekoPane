@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a change to the keyboard or chat experience
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples. This form is public.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What were you trying to do?
+      description: Describe your starting app, the action and where you want focus to return.
+    validations:
+      required: true
+  - type: textarea
+    id: interruption
+    attributes:
+      label: What gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: How would you know the change worked?
+      description: Include an example interaction, privacy or accessibility needs, and any shortcuts to preserve.
+    validations:
+      required: true
