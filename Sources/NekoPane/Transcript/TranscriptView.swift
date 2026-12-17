@@ -17,6 +17,7 @@ final class TranscriptView: NSView, NSTextViewDelegate {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        clipsToBounds = true
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true

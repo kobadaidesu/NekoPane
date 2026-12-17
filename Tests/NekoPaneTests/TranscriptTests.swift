@@ -76,9 +76,12 @@ struct TranscriptTests {
 
     @Test func codeTintTracksTheVisibleRowsAcrossDistantJumps() throws {
         let view = makeView()
-        let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height + 80))
+        let window = NSWindow(contentRect: host.bounds, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = view
+        window.contentView = host
+        view.setFrameOrigin(NSPoint(x: 0, y: 40))
+        host.addSubview(view)
         window.appearance = NSAppearance(named: .aqua)
         window.orderFront(nil)
         defer { window.close() }
@@ -97,9 +100,15 @@ struct TranscriptTests {
             scroll.reflectScrolledClipView(scroll.contentView)
             view.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: image)
-            let color = try #require(image.colorAt(x: image.pixelsWide * 4 / 5, y: image.pixelsHigh / 2))
+            let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            let x = image.pixelsWide * 4 / 5
+            for edge in [38, 262] {
+                let outside = try #require(image.colorAt(x: x, y: image.pixelsHigh * edge / 300))
+                let edgeColor = try #require(outside.usingColorSpace(.sRGB))
+                #expect(ink(edgeColor) < 0.015)
+            }
+            let color = try #require(image.colorAt(x: x, y: image.pixelsHigh / 2))
             return try #require(color.usingColorSpace(.sRGB))
         }
         func ink(_ color: NSColor) -> CGFloat {
