@@ -1,6 +1,7 @@
 import Foundation
 import Security
 
+SecKeychainSetUserInteractionAllowed(false)
 let account = UUID().uuidString
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
