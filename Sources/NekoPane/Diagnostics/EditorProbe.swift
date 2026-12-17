@@ -39,7 +39,14 @@ enum EditorProbe {
         let editor = controller.pane.composer.editor
         let transcript = controller.pane.transcript
         let (chunks, continuation) = AsyncStream<String>.makeStream()
-        controller.provider = DemoProvider(chunks: chunks)
+        let loopback = env["NEKOPANE_EDITOR_CODEX"] == "1"
+        if loopback {
+            let relay = root.appendingPathComponent("codex-fixture")
+            try await app.selectCLI(relay)
+            guard app.executable?.path == relay.path else { throw Failure("Expected the isolated CLI relay") }
+        } else {
+            controller.provider = DemoProvider(chunks: chunks)
+        }
         var received = 0
         controller.shortcuts.registerGlobal { [weak controller] command in
             guard command == .toggle else { return }
@@ -95,15 +102,27 @@ enum EditorProbe {
         editor.insertText(DemoProvider.prompt, replacementRange: editor.selectedRange())
         try key(36, "\r")
         try await wait("Enter did not submit the question") { chat.phase == .waiting && chat.threadID != nil }
+        let thread = chat.threadID
+        if loopback {
+            let go: [String: Any] = [
+                "prompt": DemoProvider.prompt, "parts": DemoProvider.parts,
+                "followUp": DemoProvider.followUp, "reply": DemoProvider.reply
+            ]
+            let data = try JSONSerialization.data(withJSONObject: go)
+            try data.write(to: root.appendingPathComponent("go.json"), options: .atomic)
+        }
         var response = ""
         for (index, part) in DemoProvider.parts.enumerated() {
             response += part
-            continuation.yield(part)
+            if !loopback { continuation.yield(part) }
             try await wait("A stream delta was lost") { chat.phase == .streaming && chat.lastAnswer == response }
             if index == 0 {
                 try await wait("First delta did not appear during generation") {
                     transcript.displayedText.contains("複数の") && panel.frame.height > collapsed
                 }
+            }
+            if loopback {
+                try Data().write(to: root.appendingPathComponent("seen-\(index)"), options: .atomic)
             }
         }
         continuation.finish()
@@ -111,14 +130,15 @@ enum EditorProbe {
         let answered = panel.frame.height
         let body = transcript.displayedText as NSString
         let location = body.range(of: "func main()").location
-        guard chat.phase == .ready, !chat.saveFailed, location != NSNotFound,
+        guard chat.phase == .ready, chat.lastAnswer == response, !chat.saveFailed, location != NSNotFound,
               transcript.code(at: location)?.contains("defer fmt.Println(\"B\")") == true,
               body.contains("C → B → A") else { throw Failure("Incomplete answer or Go code block") }
 
         editor.insertText(DemoProvider.followUp, replacementRange: editor.selectedRange())
         try key(36, "\r")
         try await wait("Follow-up did not use the original thread") {
-            chat.phase == .ready && chat.exchanges.count == 2 && chat.lastAnswer == DemoProvider.reply
+            chat.phase == .ready && chat.threadID == thread && chat.exchanges.count == 2
+                && chat.lastAnswer == DemoProvider.reply
                 && transcript.displayedText.contains("登録した時点")
         }
         let original = transcript.displayedText

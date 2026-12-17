@@ -29,7 +29,8 @@ jobs:
           swift --version
       - name: Locate a pinned native Codex executable
         run: scripts/ci-codex.sh
-      - run: swift test
+      - name: Match every Swift test to a completed result
+        run: python3 scripts/check_suite.py
       - name: Exercise Codex with a local provider
         run: |
           python3 scripts/probe_codex.py

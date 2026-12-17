@@ -3,6 +3,15 @@ import NekoCore
 import Testing
 @testable import NekoPaneKit
 
+// The animated performClick can stop SwiftPM's main run loop at the next suspension.
+@MainActor
+func sendButtonAction(_ button: NSButton) throws {
+    try #require(button.isEnabled)
+    let action = try #require(button.action)
+    let sent = button.sendAction(action, to: button.target)
+    try #require(sent)
+}
+
 private actor ScriptedAnswer: AnswerProvider {
     private(set) var questions: [String] = []
     private let opening: String
@@ -210,7 +219,7 @@ struct PanelTests {
         let panel = controller.panel
         let view = controller.pane
         let editor = view.composer.editor
-        view.retry.performClick(nil)
+        try sendButtonAction(view.retry)
         try #require(!session.busy && session.exchanges.count == 1)
         #expect(await provider.questions.isEmpty)
         #expect(editor.string == question.text)
@@ -226,7 +235,7 @@ struct PanelTests {
         while session.busy { await Task.yield() }
         #expect(await provider.questions == [question.message])
         try #require(!view.noticeAction.isHidden)
-        view.noticeAction.performClick(nil)
+        try sendButtonAction(view.noticeAction)
         try #require(!session.busy && session.exchanges.count == 2)
         #expect(editor.string == question.text && preview.string == question.selection)
         try key(40, "k", panel, flags: .command)
@@ -238,13 +247,13 @@ struct PanelTests {
         #expect(panel.firstResponder === editor && editor.string == question.text)
         try key(36, "\r", panel)
         while session.busy { await Task.yield() }
-        view.retry.performClick(nil)
+        try sendButtonAction(view.retry)
         while session.busy { await Task.yield() }
         #expect(await provider.questions == [question.message, question.text, question.text])
         editor.setMarkedText("へんかん", selectedRange: NSRange(location: 0, length: 4),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
         try #require(editor.hasMarkedText())
-        view.retry.invoke?()
+        try sendButtonAction(view.retry)
         #expect(editor.hasMarkedText() && editor.string == "へんかん")
         editor.unmarkText()
         #expect(session.exchanges.count == 4)
@@ -259,7 +268,8 @@ struct PanelTests {
         let panel = PanelController(library: library, provider: ScriptedAnswer(),
                                     shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
         let chat = library.newChat(in: .saved(.global))
-        panel.open(chat, screen: try #require(NSScreen.main))
+        let screen = try #require(NSScreen.main)
+        panel.open(chat, screen: screen)
         defer { panel.hide() }
         let editor = panel.pane.composer.editor
         editor.setMarkedText("へんかん", selectedRange: NSRange(location: 0, length: 4),

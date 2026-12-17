@@ -138,7 +138,7 @@ final class PaneView: NSView {
     }
 
     func preferredHeight(width: CGFloat, limit: CGFloat) -> CGFloat {
-        if showingPalette { return min(limit, 304) }
+        if showingPalette { return min(limit, palette.preferredHeight) }
         let chrome = footerHeight(width: width)
         guard hasTranscript else { return min(limit, max(64, chrome)) }
         let room = max(0, limit - chrome)

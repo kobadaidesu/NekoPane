@@ -43,6 +43,15 @@ enum PanelPerformance {
         func forget(threadID: String) async {}
     }
 
+    static func firstInvocation(_ app: NekoDelegate) async throws -> Double {
+        let start = now()
+        guard let controller = app.controller else { throw Failure("Missing panel") }
+        _ = try await invoke(controller)
+        let latency = ms(start)
+        controller.hide(restore: false)
+        return latency
+    }
+
     static func profile(
         controller: PanelController, output: URL, variant: ScrollProfile.Variant
     ) async throws {
