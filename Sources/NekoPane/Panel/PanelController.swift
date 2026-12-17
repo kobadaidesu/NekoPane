@@ -105,6 +105,10 @@ final class PanelController: NSObject, NSWindowDelegate {
             hide(restore: false)
             showSettings?()
         case .stop: session?.stop()
+        case .pageUp: pane.transcript.movePage(up: true)
+        case .pageDown: pane.transcript.movePage(up: false)
+        case .firstPage: pane.transcript.scrollToStart()
+        case .lastPage: pane.transcript.scrollToEnd()
         }
     }
 
@@ -116,6 +120,14 @@ final class PanelController: NSObject, NSWindowDelegate {
             return pane.palette.handle(event)
         }
         if let command {
+            if command.scrollsAnswer {
+                guard pane.transcript.canScroll, let field = panel.firstResponder as? NSTextView else { return false }
+                if field === pane.composer.editor {
+                    if shortcuts.shortcut(command).modifiers.isEmpty && pane.composer.canScroll { return false }
+                } else if !field.isDescendant(of: pane.transcript) {
+                    return false
+                }
+            }
             if (command == .send || command == .newline) && panel.firstResponder !== pane.composer.editor {
                 return false
             }

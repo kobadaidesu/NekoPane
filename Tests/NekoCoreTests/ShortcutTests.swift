@@ -15,6 +15,10 @@ import NekoCore
         .pin: Shortcut(35, .command),
         .previous: Shortcut(126, .command),
         .next: Shortcut(125, .command),
+        .pageUp: Shortcut(116),
+        .pageDown: Shortcut(121),
+        .firstPage: Shortcut(115),
+        .lastPage: Shortcut(119),
         .palette: Shortcut(40, .command),
         .settings: Shortcut(43, .command),
         .stop: Shortcut(47, .command)
@@ -89,5 +93,23 @@ import NekoCore
         let keys = ShortcutMap(restoring: data)
         #expect(keys.localCommand(for: Shortcut(36)) == .send)
         #expect(keys[.toggle] == Shortcut(49, .option))
+    }
+}
+
+@Test func pageKeysReadAnswersWithoutReservingTypingShortcuts() throws {
+    var map = ShortcutMap()
+    for code: UInt16 in [116, 121, 115, 119] {
+        let bare = Shortcut(code)
+        let command = try #require(map.localCommand(for: bare))
+        #expect(map.localCommand(for: bare, composing: true) == nil)
+        #expect(map.localCommand(for: Shortcut(code, .shift)) == nil)
+        #expect(map.localCommand(for: bare, repeating: true) == ([116, 121].contains(code) ? command : nil))
+        #expect(throws: ShortcutError.modifierRequired) { try map.set(bare, for: .toggle) }
+        #expect(throws: ShortcutError.modifierRequired) { try map.set(bare, for: .send) }
+        try map.set(Shortcut(code, .control), for: command)
+        let restored = ShortcutMap(restoring: try map.encoded())
+        #expect(restored.localCommand(for: bare) == nil)
+        #expect(restored.localCommand(for: Shortcut(code, .control)) == command)
+        try map.set(bare, for: command)
     }
 }
