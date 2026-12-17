@@ -50,7 +50,7 @@ def verify(requests, home, marker):
     for request in requests:
         check(request["stream"] and not request["store"], "Unexpected storage or response mode")
         check(not request.get("tools") and not any(m.get("tools") for m in request["input"]), "Exposed tools")
-        payload = json.dumps(request)
+        payload = json.dumps(request, ensure_ascii=False)
         check(str(home) not in payload, "Exposed the local home")
         check(not any(name in payload for name in ("org.example.Editor", "org.example.Browser")),
               "Exposed an application identifier")
@@ -59,8 +59,8 @@ def verify(requests, home, marker):
         check(marker.encode() not in file.read_bytes(), "Temporary content reached SQLite")
 
     def messages(request):
-        return [(m["role"], m["content"][0]["text"]) for m in request["input"]
-                if m.get("role") in ("user", "assistant")]
+        return [(m["role"], item["text"]) for m in request["input"]
+                if m.get("role") in ("user", "assistant") for item in m["content"]]
 
     check(messages(requests[0]) == [("user", QUESTION)], "Unexpected context in the first turn")
     check(messages(requests[1]) == [("user", QUESTION), ("assistant", "".join(DELTAS)), ("user", FOLLOW_UP)],
