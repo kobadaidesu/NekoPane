@@ -26,7 +26,27 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settings: SettingsWindow?
     private var idleShutdown: Task<Void, Never>?
     private var quitting = false
-    private(set) var controller: PanelController!
+    private var library: ChatLibrary!
+    private(set) var shortcuts: Shortcuts!
+    private(set) var loadedPanel: PanelController?
+    var controller: PanelController! {
+        if let loadedPanel { return loadedPanel }
+        guard let library, let cli, let shortcuts else { return nil }
+        let panel = PanelController(library: library, provider: cli, shortcuts: shortcuts, defaults: defaults)
+        loadedPanel = panel
+        pet = PetHost(defaults: defaults, directory: directory)
+        panel.petHeight = pet.heightAbovePanel
+        panel.frameChanged = { [weak self] in
+            guard let self, let window = self.loadedPanel?.panel else { return }
+            self.pet.position(on: window)
+        }
+        panel.showSettings = { [weak self] in self?.preferences() }
+        panel.signIn = { [weak self] in self?.preferences(tab: .account, login: true) }
+        panel.didChange = { [weak self] in self?.panelChanged() }
+        if pet.onDesktop { pet.update(panel: panel.panel, state: .idle) }
+        pet.restore()
+        return panel
+    }
     private(set) var pet: PetHost!
     private(set) var cli: CodexClient!
     private(set) var executable: URL?
@@ -87,20 +107,10 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func start(with store: HistoryStore?) {
-        let shortcuts = Shortcuts(defaults: defaults)
-        let library = ChatLibrary(store: store)
+        shortcuts = Shortcuts(defaults: defaults)
+        library = ChatLibrary(store: store)
         executable = Self.locateCLI(defaults: defaults)
         cli = makeClient(executable)
-        controller = PanelController(library: library, provider: cli, shortcuts: shortcuts, defaults: defaults)
-        pet = PetHost(defaults: defaults, directory: directory)
-        controller.petHeight = pet.heightAbovePanel
-        controller.frameChanged = { [weak self] in
-            guard let self else { return }
-            pet.position(on: controller.panel)
-        }
-        controller.showSettings = { [weak self] in self?.preferences() }
-        controller.signIn = { [weak self] in self?.preferences(tab: .account, login: true) }
-        controller.didChange = { [weak self] in self?.panelChanged() }
         installMenu()
         if !diagnostics {
             shortcuts.registerGlobal { [weak self] action in self?.controller.perform(action) }
@@ -108,8 +118,9 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !shortcuts.conflicts.isEmpty { preferences(tab: .shortcuts) }
         }
         updateStatus()
-        panelChanged()
-        pet.restore()
+        if defaults.bool(forKey: "petOnDesktop"), defaults.object(forKey: "pet") as? Bool != false {
+            _ = controller
+        }
         #if NEKOPANE_DIAGNOSTICS
         if diagnostics {
             Task { await DiagnosticRun.start(self, arguments: arguments) }
@@ -143,18 +154,18 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func signOut() async throws {
-        try controller.library.checkServerChange()
+        try library.checkServerChange()
         try await cli.logout()
     }
 
     func selectCLI(_ url: URL?) async throws {
-        try controller.library.checkServerChange()
+        try library.checkServerChange()
         if let url, !Self.isExecutable(url.path) { throw ChatFailure.unavailable }
         let oldClient = cli
         defaults.set(url?.path, forKey: "codexPath")
         executable = Self.locateCLI(defaults: defaults)
         cli = makeClient(executable)
-        controller.provider = cli
+        loadedPanel?.provider = cli
         await oldClient?.shutdown()
     }
 
@@ -211,7 +222,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let cli, !quitting else { return .terminateNow }
         quitting = true
-        controller?.shortcuts.unregisterGlobal()
+        shortcuts?.unregisterGlobal()
         idleShutdown?.cancel()
         Task {
             await cli.shutdown()
@@ -221,13 +232,13 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateStatus() {
-        let conflict = !controller.shortcuts.conflicts.isEmpty
+        let conflict = !shortcuts.conflicts.isEmpty
         let name = conflict ? "exclamationmark.circle" : "cat"
         let image = NSImage(systemSymbolName: name, accessibilityDescription: "NekoPane")
         image?.isTemplate = true
         status.button?.image = image
         status.button?.title = image == nil ? "NekoPane" : ""
-        status.button?.toolTip = "NekoPane  " + controller.shortcuts.label(.toggle)
+        status.button?.toolTip = "NekoPane  " + shortcuts.label(.toggle)
     }
 
     private func installMenu() {
@@ -263,12 +274,12 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item = menu.addItem(withTitle: text, action: #selector(performMenuItem(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = command.rawValue
-            if !controller.shortcuts.conflicts.contains(command) { controller.shortcuts.apply(command, to: item) }
+            if !shortcuts.conflicts.contains(command) { shortcuts.apply(command, to: item) }
         }
         let toggle = controller.visible ? localized("Hide NekoPane", "隠す") : localized("Ask NekoPane", "質問する")
         action(toggle, .toggle)
         action(localized("Ask about selected text", "選択したテキストを添付"), .attach)
-        if !controller.shortcuts.conflicts.isEmpty {
+        if !shortcuts.conflicts.isEmpty {
             action(localized("Resolve shortcut conflict…", "ショートカットの競合を解消…"), .settings)
         }
         if controller.session?.busy == true { action(localized("Stop generating", "生成を停止"), .stop) }
@@ -287,7 +298,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func performMenuItem(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let command = Command(rawValue: raw) else { return }
-        if command == .settings, !controller.shortcuts.conflicts.isEmpty { preferences(tab: .shortcuts) }
+        if command == .settings, !shortcuts.conflicts.isEmpty { preferences(tab: .shortcuts) }
         else { controller.perform(command) }
     }
 

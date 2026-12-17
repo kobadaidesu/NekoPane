@@ -120,6 +120,10 @@ def trial(mode, args):
                 raise RuntimeError("Incomplete synthetic stream")
             time.sleep(args.settle)
             metrics = profile(process.pid, mode, args.codex, args.seconds)
+            if mode == "first-frame":
+                if not 0 < data["firstFrameMs"] <= ready_ms:
+                    raise RuntimeError("Missing or invalid first invocation")
+                metrics["first_invoke_to_flush_ms"] = data["firstFrameMs"]
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -147,6 +151,7 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("--codex", type=Path, help="Also measure with the specified native server binary")
     parser.add_argument("--after-stream", action="store_true", help="Also render a synthetic answer and hide")
+    parser.add_argument("--compare-preload", action="store_true", help="Compare eager loading and a cold first panel")
     parser.add_argument("--runs", type=int, default=11, help="Fresh processes per mode")
     parser.add_argument("--settle", type=float, default=2, help="Seconds between readiness and measurement")
     parser.add_argument("--seconds", type=float, default=10, help="Idle time per process")
@@ -158,6 +163,8 @@ def main():
         parser.error("Use positive runs and seconds, and nonnegative settle time")
     args.app = args.app.resolve(strict=True)
     modes = ["idle"]
+    if args.compare_preload:
+        modes.extend(["preloaded", "first-frame"])
     if args.codex:
         args.codex = args.codex.resolve(strict=True)
         modes.append("with-codex")
