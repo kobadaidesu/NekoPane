@@ -61,8 +61,10 @@ struct TranscriptTests {
         #expect(view.code(at: partial) == second)
         let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
         let storage = try #require((scroll.documentView as? NSTextView)?.textStorage)
-        let color = storage.attribute(.foregroundColor, at: number, effectiveRange: nil) as? NSColor
+        var colored = NSRange()
+        let color = storage.attribute(.foregroundColor, at: number, effectiveRange: &colored) as? NSColor
         #expect(color == TranscriptStyle.link)
+        #expect(colored == text.range(of: "42"))
         view.append("\n}\n\(fence)\n終端")
         view.finish()
         #expect(view.code(at: number) == first)
