@@ -253,33 +253,53 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         let point = CGPoint(x: clip.midX, y: max(0, clip.minY))
         let start = manager.textLayoutFragment(for: point)?.rangeInElement.location ?? range.location
         let width = max(1, text.bounds.width - 2 * origin.x)
+        let radius: CGFloat = 8
+        let padding: CGFloat = 3
+        var previousEnd = range.location
         var block = CGRect.null
         var active: String?
         func fill() {
             guard !block.isNull else { return }
-            let rect = convert(block.offsetBy(dx: origin.x, dy: origin.y), from: text)
+            let box = convert(block.offsetBy(dx: origin.x, dy: origin.y), from: text)
+            let rect = box.insetBy(dx: 0, dy: -padding)
             NSColor.labelColor.withAlphaComponent(0.055).setFill()
-            NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: -3), xRadius: 8, yRadius: 8).fill()
+            if rect.minY + radius < bounds.minY, rect.maxY - radius > bounds.maxY,
+               let context = NSGraphicsContext.current {
+                context.cgContext.fill(rect.intersection(bounds.insetBy(dx: 0, dy: -1)))
+            } else {
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            }
             block = .null
         }
         _ = manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
             #if NEKOPANE_DIAGNOSTICS
             ScrollProfile.active?.fragments += 1
             #endif
-            guard fragment.rangeInElement.location.compare(range.endLocation) == .orderedAscending else { return false }
+            let location = fragment.rangeInElement.location
+            let past = location.compare(range.endLocation) != .orderedAscending
+            if past {
+                // A viewport boundary can cut through a code block. Use at most one already laid-out
+                // neighbor to keep the rounded end offscreen when the same block continues.
+                let edge = visible.maxY - origin.y
+                guard !block.isNull, block.maxY >= edge, block.maxY <= edge + radius - padding,
+                      fragment.state == .layoutAvailable, location.compare(previousEnd) == .orderedSame
+                else { return false }
+            }
             let frame = fragment.layoutFragmentFrame
             if frame.minY > clip.maxY { return false }
-            guard frame.maxY >= clip.minY, let paragraph = fragment.textElement as? NSTextParagraph else { return true }
+            guard frame.maxY >= clip.minY, let paragraph = fragment.textElement as? NSTextParagraph else { return !past }
             let line = paragraph.attributedString
             let group = line.length == 0 ? nil : line.attribute(TranscriptStyle.codeGroup, at: 0, effectiveRange: nil) as? String
+            if past && (group != active || frame.minY != block.maxY) { return false }
             if group != active {
                 fill()
                 active = group
             }
             if group != nil {
                 block = block.union(CGRect(x: 0, y: frame.minY, width: width, height: frame.height))
+                previousEnd = fragment.rangeInElement.endLocation
             }
-            return true
+            return !past
         }
         fill()
     }
