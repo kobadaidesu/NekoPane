@@ -12,7 +12,12 @@ public enum NekoPaneApplication {
         }
 
         let app = NSApplication.shared
+        #if NEKOPANE_DIAGNOSTICS
+        let document = arguments.first == "--full-screen-probe" && arguments.count == 2
+        app.setActivationPolicy(document ? .regular : .accessory)
+        #else
         app.setActivationPolicy(.accessory)
+        #endif
         let delegate = NekoDelegate(arguments: arguments)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }

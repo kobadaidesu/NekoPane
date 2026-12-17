@@ -15,10 +15,10 @@ final class FullScreenProbe: NSObject, NSWindowDelegate {
     func windowDidEnterFullScreen(_ notification: Notification) { phase = .fullScreen }
     func windowDidExitFullScreen(_ notification: Notification) { phase = .exited }
 
-    private func wait(_ message: String, until condition: () -> Bool) async throws {
+    private func wait(_ message: @autoclosure () -> String, until condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(12)
         while !condition() {
-            guard ContinuousClock.now < deadline else { throw Failure(message) }
+            guard ContinuousClock.now < deadline else { throw Failure(message()) }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -30,7 +30,7 @@ final class FullScreenProbe: NSObject, NSWindowDelegate {
         }
         guard let executable = Bundle.main.executableURL, let folder = app.directory,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main,
-              NSApp.setActivationPolicy(.regular) else { throw Failure("Cannot start a full-screen document") }
+              NSApp.activationPolicy() == .regular else { throw Failure("Cannot start a full-screen document") }
 
         let frame = NSRect(x: screen.frame.midX - 250, y: screen.frame.midY - 160, width: 500, height: 320)
         let window = NSWindow(contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -60,17 +60,27 @@ final class FullScreenProbe: NSObject, NSWindowDelegate {
                 window.isOnActiveSpace && window.occlusionState.contains(.visible)
         }
 
+        func state() -> String {
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
+            return "active \(NSApp.isActive), front \(front), key \(window.isKeyWindow), "
+                + "editor \(window.firstResponder === editor), full screen \(window.styleMask.contains(.fullScreen)), "
+                + "Space \(window.isOnActiveSpace), visible \(window.occlusionState.contains(.visible))"
+        }
+
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(editor)
-        try await wait("Document did not acquire focus", until: focused)
+        try await wait("Document did not acquire focus (\(state()))", until: focused)
         window.toggleFullScreen(nil)
-        try await wait("No focused full-screen document") { onSpace() && focused() }
+        try await wait("No focused full-screen document (\(state()))") { onSpace() && focused() }
         editor.setSelectedRange(selection)
         let before = editor.selectedRange()
         guard before == selection else { throw Failure("Could not select the Go keyword") }
 
         process.executableURL = executable
+        var environment = ProcessInfo.processInfo.environment
+        environment["TMPDIR"] = folder.path
+        process.environment = environment
         process.arguments = ["--full-screen-probe", folder.path, "--panel"]
         try process.run()
         let shown = folder.appendingPathComponent("panel.json")
@@ -86,7 +96,7 @@ final class FullScreenProbe: NSObject, NSWindowDelegate {
         else { throw Failure("The panel appeared on a different display") }
         let hidden = folder.appendingPathComponent("hidden")
         try Data().write(to: folder.appendingPathComponent("checked"), options: .atomic)
-        try await wait("Document lost focus after Escape") {
+        try await wait("Document lost focus after Escape (\(state()))") {
             !process.isRunning || (FileManager.default.fileExists(atPath: hidden.path) && onSpace() && focused())
         }
         guard process.isRunning else { throw Failure("Panel quit before focus returned") }
