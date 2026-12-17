@@ -48,6 +48,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         if options.waitingForLogin { options.refreshAccount() }
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        checkLoginOnReturn()
+    }
+
     func windowWillClose(_ notification: Notification) {
         Task { @MainActor [weak self] in self?.options.app.scheduleShutdown() }
     }
