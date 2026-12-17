@@ -51,8 +51,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.handleKey = { [weak self] in self?.route($0) ?? false }
         panel.onResign = { [weak self] in
             Task { @MainActor in
-                guard let self, visible, !panel.isKeyWindow, !pinned else { return }
-                hide(restore: false)
+                guard let self, self.visible, !self.panel.isKeyWindow, !self.pinned else { return }
+                self.hide(restore: false)
             }
         }
         pane.composer.submit.invoke = { [weak self] in
@@ -124,7 +124,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             perform(command)
             return true
         }
-        if event.isARepeat, event.keyCode == shortcuts.shortcut(.send).keyCode { return true }
+        if shortcuts.suppressesRepeatedSend(event) { return true }
         guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
               let editor = panel.firstResponder as? NSTextView else { return false }
         switch event.charactersIgnoringModifiers {
@@ -486,7 +486,7 @@ private extension PanelController {
                 let name = item.title.isEmpty ? localized("New conversation", "新しい会話") : item.title
                 return CommandPalette.Entry(name, item.id == current.id ? "✓" : "") { [weak self] in
                     guard let self else { return }
-                    Task {
+                    Task { [self] in
                         if let next = await library.open(current.context, id: item.id), visible { show(next) }
                     }
                 }
@@ -504,7 +504,7 @@ private extension PanelController {
         ) { [weak self, weak session] in
             guard let self, let session, self.session === session, !session.busy else { return }
             clearNotice()
-            Task {
+            Task { [self] in
                 do {
                     try await library.deleteCurrent(via: provider)
                     guard library.current == nil else { return }

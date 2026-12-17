@@ -54,6 +54,10 @@ final class Shortcuts {
         return map.localCommand(for: Shortcut(event: event), composing: composing, repeating: event.isARepeat)
     }
 
+    func suppressesRepeatedSend(_ event: NSEvent) -> Bool {
+        event.isARepeat && map.localCommand(for: Shortcut(event: event)) == .send
+    }
+
     func shortcut(_ command: Command) -> Shortcut { map[command] }
     func label(_ command: Command) -> String { map[command].label }
 
