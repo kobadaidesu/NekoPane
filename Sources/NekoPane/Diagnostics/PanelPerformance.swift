@@ -116,6 +116,7 @@ enum PanelPerformance {
             throw Failure("Invalid stream fixture")
         }
         let replay = try await replayTrials(controller, fixture: fixture)
+        let partialReplay = try await suffixTrials(controller, fixture: fixture)
         let stream = try await appendTrial(controller, fixture: fixture)
         let scrolling = try await scrollTrial(controller, fixture: fixture)
         var report: [String: Any] = [
@@ -124,7 +125,7 @@ enum PanelPerformance {
             "panelWidthPt": controller.panel.frame.width, "panelHeightPt": controller.panel.frame.height,
             "sourceCharacters": fixture.source.count, "sourceUTF8Bytes": fixture.source.utf8.count,
             "chunks": fixture.chunks.count, "warm": toggles, "reply": replay, "stream": stream,
-            "scroll": scrolling, "finalFootprintBytes": try footprint(),
+            "partialReplay": partialReplay, "scroll": scrolling, "finalFootprintBytes": try footprint(),
             "method": "Monotonic wall ms, nearest-rank percentiles. AppKit displayIfNeeded + CA flush measure client submission only. No scanout, FPS, hardware input or network timing.",
         ]
         func writeReport() throws {
@@ -255,6 +256,56 @@ enum PanelPerformance {
         return [
             "visibleDeltasThroughFlushMs": summary(visible), "hiddenDeltasThroughCompletionMs": summary(hidden),
             "replayInvokeToFlushMs": summary(reopen), "unchangedWhileHidden": true,
+        ]
+    }
+
+    private static func suffixTrials(_ controller: PanelController, fixture: Fixture) async throws -> [String: Any] {
+        struct GatedReply: AnswerProvider {
+            let prefix, suffix: ArraySlice<String>
+            let hide: @MainActor @Sendable () async throws -> Void
+            func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
+                for chunk in prefix { await emit(.delta(chunk)) }
+                try await hide()
+                for chunk in suffix { await emit(.delta(chunk)) }
+            }
+            func interrupt(_ id: UUID) async {}
+            func forget(threadID: String) async {}
+        }
+
+        let first = fixture.chunks.prefix(380), last = fixture.chunks.dropFirst(first.count)
+        let prefix = first.joined(), suffix = last.joined()
+        guard last.count == 11, let header = prefix.range(of: "swift\n") else { throw Failure("Invalid replay split") }
+        let code = String(prefix[header.upperBound...])
+        let view = controller.pane.transcript
+        var keys = [Double](), submissions = [Double]()
+        for _ in 0..<21 {
+            controller.perform(.newChat)
+            guard let session = controller.session else { throw Failure("Missing replay session") }
+            var visible = ""
+            let reply = GatedReply(prefix: first, suffix: last) {
+                try await Task.sleep(for: .milliseconds(180))
+                flush(controller.panel)
+                visible = view.displayedText
+                let start = (visible as NSString).range(of: "swift").location
+                guard controller.visible, session.lastAnswer == prefix, start != NSNotFound,
+                      view.code(at: start) == code else { throw Failure("Incomplete visible prefix") }
+                controller.hide(restore: false)
+            }
+            guard let job = session.send(Question("Fixture"), via: reply) else { throw Failure("Send failed") }
+            await job.value
+            guard !controller.visible, view.displayedText == visible, !session.busy, session.phase == .ready,
+                  session.lastAnswer == fixture.source else { throw Failure("Invalid hidden continuation") }
+            let sample = try await invoke(controller)
+            guard controller.session === session else { throw Failure("Replay session changed") }
+            try verify(controller, fixture: fixture)
+            keys.append(sample.key)
+            submissions.append(sample.flush)
+        }
+        return [
+            "prefixChunks": first.count, "prefixCharacters": prefix.count, "prefixUTF8Bytes": prefix.utf8.count,
+            "suffixChunks": last.count, "suffixCharacters": suffix.count, "suffixUTF8Bytes": suffix.utf8.count,
+            "invokeToKeyEditorMs": summary(keys), "invokeToFlushMs": summary(submissions),
+            "unchangedWhileHidden": true, "codeRoundTrip": true, "endMarkerVisible": true,
         ]
     }
 

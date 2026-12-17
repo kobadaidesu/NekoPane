@@ -66,6 +66,6 @@ ZIP と DMG の作り方は[配布ガイド](docs/Release.md)にあります。�
 
 ## 開発資料
 
-[参加方法](CONTRIBUTING.md) · [設計](docs/Architecture.md) · [通信の検証](docs/codex-probe.md) · [参考 OSS の調査](docs/Research.md) · [判断の記録](docs/decisions.tsv) · [MIT ライセンス](LICENSE)
+[参加方法](CONTRIBUTING.md) · [設計](docs/Architecture.md) · [動作検証](docs/Validation.md) · [性能測定](docs/Benchmarks.md) · [通信の検証](docs/codex-probe.md) · [参考 OSS の調査](docs/Research.md) · [判断の記録](docs/decisions.tsv) · [MIT ライセンス](LICENSE)
 
 NekoPane は独立したオープンソースプロジェクトです。OpenAI の公式アプリではありません。
