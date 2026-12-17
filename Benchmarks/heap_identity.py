@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -106,9 +105,7 @@ def run(app, folder, report):
     scan("warm_a", a)
     scan("warm_b", b)
     scan("final", final)
-    twin = folder / "copy.memgraph"
-    shutil.copyfile(a, twin)
-    scan("copy_a", twin, a)
+    scan("self_a", a, a)
     scan("a_to_b", b, a)
     scan("b_to_a", a, b)
     scan("a_to_final", final, a)

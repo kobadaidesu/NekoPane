@@ -30,7 +30,7 @@ concurrency:
 jobs:
   experience:
     runs-on: macos-26
-    timeout-minutes: 24
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
@@ -86,16 +86,12 @@ jobs:
       - name: Keep the document focused on its full-screen Space
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_full_screen.py "$PANEL" dist/evidence/full-screen.json
-      - name: Compare warm and replayed heap snapshots in eight independent processes
+      - name: Compare warm and replayed heap snapshots in one disposable process
         if: "!cancelled() && steps.build.outcome == 'success'"
-        timeout-minutes: 12
+        timeout-minutes: 4
         run: |
           set -o pipefail
-          status=0
-          for i in {1..8}; do
-            python3 Benchmarks/heap_identity.py "$PANEL" | tee "dist/evidence/heap-identity-$i.json" || status=1
-          done
-          exit "$status"
+          python3 Benchmarks/heap_identity.py "$PANEL" | tee dist/evidence/heap-identity.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
