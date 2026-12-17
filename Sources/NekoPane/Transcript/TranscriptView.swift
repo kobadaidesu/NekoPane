@@ -212,40 +212,16 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         let origin = text.textContainerOrigin
         let clip = visible.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: 0, dy: -12)
         let point = CGPoint(x: clip.midX, y: max(0, clip.minY))
-        let first = manager.textLayoutFragment(for: point)
-        let start = first?.rangeInElement.location ?? range.location
+        let start = manager.textLayoutFragment(for: point)?.rangeInElement.location ?? range.location
         let width = max(1, text.bounds.width - 2 * origin.x)
         var block = CGRect.null
         var active: String?
-        func groupID(_ fragment: NSTextLayoutFragment) -> String? {
-            guard let line = (fragment.textElement as? NSTextParagraph)?.attributedString,
-                  line.length > 0 else { return nil }
-            return line.attribute(TranscriptStyle.codeGroup, at: 0, effectiveRange: nil) as? String
-        }
         func fill() {
             guard !block.isNull else { return }
             let rect = convert(block.offsetBy(dx: origin.x, dy: origin.y), from: text)
             NSColor.labelColor.withAlphaComponent(0.055).setFill()
             NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: -3), xRadius: 8, yRadius: 8).fill()
             block = .null
-        }
-        #if NEKOPANE_DIAGNOSTICS
-        let walk = ScrollProfile.active?.walk == true
-        #else
-        let walk = false
-        #endif
-        // A fence has a unique ID. Matching edges put both rounded ends outside the viewport.
-        if !walk, let first, first.layoutFragmentFrame.minY <= clip.minY, first.layoutFragmentFrame.maxY > clip.minY,
-           start.compare(range.location) != .orderedAscending, let id = groupID(first),
-           let last = manager.textLayoutFragment(for: CGPoint(x: point.x, y: clip.maxY)),
-           last.rangeInElement.location.compare(range.endLocation) == .orderedAscending,
-           last.layoutFragmentFrame.minY <= clip.maxY, last.layoutFragmentFrame.maxY > clip.maxY, groupID(last) == id {
-            #if NEKOPANE_DIAGNOSTICS
-            ScrollProfile.active?.interiors += 1
-            #endif
-            block = CGRect(x: 0, y: clip.minY, width: width, height: clip.height)
-            fill()
-            return
         }
         _ = manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
             #if NEKOPANE_DIAGNOSTICS
@@ -254,8 +230,9 @@ final class TranscriptView: NSView, NSTextViewDelegate {
             guard fragment.rangeInElement.location.compare(range.endLocation) == .orderedAscending else { return false }
             let frame = fragment.layoutFragmentFrame
             if frame.minY > clip.maxY { return false }
-            guard frame.maxY >= clip.minY else { return true }
-            let group = groupID(fragment)
+            guard frame.maxY >= clip.minY, let paragraph = fragment.textElement as? NSTextParagraph else { return true }
+            let line = paragraph.attributedString
+            let group = line.length == 0 ? nil : line.attribute(TranscriptStyle.codeGroup, at: 0, effectiveRange: nil) as? String
             if group != active {
                 fill()
                 active = group

@@ -82,72 +82,9 @@ enum PanelPerformance {
         }
         let metrics = try await pacedScroll(scroll, screen: screen)
         guard original == text.string else { throw Failure("Text changed in profile") }
-        var trial: [String: Any] = ["variant": variant.rawValue, "scroll": metrics, "drawing": probe.report()]
-        if variant == .full {
-            var results = [[String: Any]]()
-            for i in 0..<8 {
-                probe.walk = [0, 3, 4, 7].contains(i)
-                let measurement = try await pacedScroll(scroll, screen: screen)
-                guard original == text.string else { throw Failure("Text changed during comparison") }
-                results.append(["walk": probe.walk, "scroll": measurement, "drawing": probe.report()])
-            }
-            trial["comparison"] = results
-            trial["appearance"] = try compareBackdrops(controller, scroll: scroll, probe: probe)
-        }
+        let trial: [String: Any] = ["variant": variant.rawValue, "scroll": metrics, "drawing": probe.report()]
         try JSONSerialization.data(withJSONObject: trial, options: [.sortedKeys, .prettyPrinted])
             .write(to: output, options: .atomic)
-    }
-
-    private static func compareBackdrops(
-        _ controller: PanelController, scroll: NSScrollView, probe: ScrollProfile
-    ) throws -> [String: Int] {
-        let view = controller.pane.transcript
-        func backdrop(walk: Bool) throws -> Data {
-            probe.walk = walk
-            let box = view.bounds
-            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(box.width),
-                pixelsHigh: Int(box.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: Int(box.width) * 4, bitsPerPixel: 32),
-                let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else { throw Failure("Missing bitmap") }
-            NSGraphicsContext.saveGraphicsState()
-            defer { NSGraphicsContext.restoreGraphicsState() }
-            NSGraphicsContext.current = graphics
-            graphics.cgContext.clear(box)
-            view.draw(box)
-            guard let bytes = bitmap.bitmapData else { throw Failure("Missing backdrop") }
-            return Data(bytes: bytes, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
-        }
-        let prose = String(repeating: "Plain text 🐈\n", count: 7)
-        let wrap = String(repeating: "let name = \"日本語 🐈\"; ", count: 12)
-        let body = String(repeating: "let short = 42\n\(wrap)\n", count: 12)
-        view.reset()
-        view.beginTurn(question: "Compare backgrounds")
-        let fence = String(repeating: "`", count: 3)
-        view.append(prose + "\(fence)swift\n\(body)\(fence)\n\(fence)go\n\(body)\(fence)\n" + prose)
-        view.finish()
-        view.scrollToEnd()
-        flush(controller.panel)
-        guard let text = scroll.documentView else { throw Failure("Missing text view") }
-        let maxY = text.bounds.height - scroll.contentSize.height
-        guard maxY > 0 else { throw Failure("Comparison fixture did not scroll") }
-        var interiors = 0, checks = 0
-        for i in 0...80 {
-            let y = floor(maxY * CGFloat(min(i, 80 - i)) / 40)
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            flush(controller.panel)
-            let before = try backdrop(walk: true)
-            probe.reset()
-            let after = try backdrop(walk: false)
-            guard before == after else { throw Failure("Backdrop changed at step \(i)") }
-            if probe.interiors > 0 {
-                guard after.contains(where: { $0 != 0 }) else { throw Failure("No code background") }
-                interiors += 1
-            }
-            checks += 1
-        }
-        guard interiors > 0, interiors < checks else { throw Failure("Missing mixed viewport cases") }
-        return ["identical": checks, "interiors": interiors]
     }
 
     static func renderAndHide(_ controller: PanelController) async throws -> Int {
