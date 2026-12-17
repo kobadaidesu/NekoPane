@@ -1,0 +1,339 @@
+#if NEKOPANE_DIAGNOSTICS
+import AppKit
+import NekoCore
+import QuartzCore
+
+// Hold the provider at each real stream boundary until the previous frame is on disk.
+struct DemoProvider: AnswerProvider {
+    static let prompt = "Go の defer はどんな順番で実行される？"
+    static let followUp = "引数の値はいつ決まる？"
+    static let reply = "引数は `defer` を登録した時点で評価されます。呼び出しは関数を抜ける直前です。"
+    static let parts = [
+        "複数の `defer` は、", "**最後に登録したものから逆順**に実行されます。\n\n",
+        "```go\npackage main\n\n", "import \"fmt\"\n\n", "func main() {\n",
+        "    defer fmt.Println(\"A\")\n", "    defer fmt.Println(\"B\")\n",
+        "    fmt.Println(\"C\")\n", "}\n```\n\n", "出力は **C → B → A** です。",
+        "関数を抜ける直前に B、A の順で呼ばれます。"
+    ]
+    let chunks: AsyncStream<String>
+
+    func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
+        guard !request.temporary else { throw ChatFailure.protocolError }
+        if request.text == Self.prompt, request.threadID == nil {
+            await emit(.thread("demo-defer"))
+            for await text in chunks { await emit(.delta(text)) }
+        } else if request.text == Self.followUp, request.threadID == "demo-defer" {
+            await emit(.delta(Self.reply))
+        } else {
+            throw ChatFailure.protocolError
+        }
+    }
+
+    func interrupt(_ id: UUID) async {}
+    func forget(threadID: String) async {}
+}
+
+private struct CaptureError: Error, CustomStringConvertible {
+    let description: String
+    init(_ message: String) { description = message }
+}
+
+@MainActor
+enum ScreenRun {
+    private static func wait(_ message: String, for condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw CaptureError(message) }
+            try await Task.sleep(for: .milliseconds(12))
+        }
+    }
+
+    static func run(_ controller: PanelController, output: URL) async throws {
+        let panel = controller.panel
+        let pane = controller.pane
+        let editor = pane.composer.editor
+        func key(_ code: UInt16, _ characters: String) throws {
+            guard let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
+            ) else { throw CaptureError("Cannot create local key event") }
+            panel.sendEvent(event)
+        }
+
+        let (chunks, continuation) = AsyncStream<String>.makeStream()
+        let previous = controller.provider
+        let appearance = NSApp.appearance
+        let originalMode = controller.mode
+        controller.provider = DemoProvider(chunks: chunks)
+        controller.hide(restore: false)
+        defer {
+            continuation.finish()
+            controller.hide(restore: false)
+            controller.switchMode(originalMode)
+            controller.provider = previous
+            NSApp.appearance = appearance
+        }
+
+        NSApp.appearance = NSAppearance(named: .aqua)
+        controller.switchMode(.global)
+        let chat = controller.library.newChat(in: .saved(.global))
+        controller.perform(.toggle)
+        try await wait("Panel, editor or pet unavailable") {
+            controller.visible && controller.session === chat && panel.firstResponder === editor &&
+                panel.childWindows?.contains { $0.contentView is PetView && $0.isVisible } == true
+        }
+
+        let recorder = try Recorder(panel: panel, output: output)
+        defer { recorder.backdrop.orderOut(nil) }
+        let collapsed = panel.frame.height
+        try await recorder.capture("input", hold: 480)
+        for part in ["Go の ", "defer ", "はどんな", "順番で", "実行される？"] {
+            editor.insertText(part, replacementRange: editor.selectedRange())
+            let complete = editor.string == DemoProvider.prompt
+            try await recorder.capture(complete ? "question" : nil, hold: complete ? 360 : 130)
+        }
+        try key(36, "\r")
+        try await wait("Return did not submit the expected prompt") {
+            chat.phase == .waiting && chat.threadID == "demo-defer" && editor.string.isEmpty
+        }
+        try await Task.sleep(for: .milliseconds(220))
+        guard panel.frame.height > collapsed else { throw CaptureError("Panel did not expand") }
+        try await recorder.capture("thinking", hold: 460)
+
+        var response = ""
+        for (index, part) in DemoProvider.parts.enumerated() {
+            response += part
+            continuation.yield(part)
+            try await wait("Stream stalled") { chat.phase == .streaming && chat.lastAnswer == response }
+            try await recorder.capture(index == 6 ? "streaming" : nil, hold: 140)
+        }
+        continuation.finish()
+        try await wait("First turn did not finish") { !chat.busy }
+        let transcript = pane.transcript.displayedText as NSString
+        let offset = transcript.range(of: "func main()").location
+        guard chat.phase == .ready, !chat.saveFailed, transcript.contains("C → B → A"),
+              offset != NSNotFound, pane.transcript.code(at: offset)?.contains("defer fmt.Println") == true,
+              [pane.pin, pane.copy, pane.retry, pane.commands].allSatisfy({ !$0.isHidden && $0.isEnabled })
+        else { throw CaptureError("Incomplete answer, code or controls") }
+        try await recorder.capture("answer-light", hold: 2000)
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        try await recorder.capture("answer-dark", hold: 0)
+        NSApp.appearance = NSAppearance(named: .aqua)
+
+        editor.insertText(DemoProvider.followUp, replacementRange: editor.selectedRange())
+        try await recorder.capture("follow-up-input", hold: 580)
+        try key(36, "\r")
+        try await wait("Follow-up lost the thread") {
+            !chat.busy && chat.exchanges.count == 2 && chat.lastAnswer == DemoProvider.reply
+        }
+        guard chat.phase == .ready && !chat.saveFailed else { throw CaptureError("Follow-up failed") }
+        try await recorder.capture("follow-up", hold: 1450)
+        let before = pane.transcript.displayedText
+        try key(53, "\u{1B}")
+        guard !controller.visible else { throw CaptureError("Escape did not dismiss panel") }
+        try await recorder.capture("dismissed", hold: 330)
+        controller.perform(.toggle)
+        try await wait("Reopening lost the transcript") {
+            controller.visible && controller.session === chat && panel.firstResponder === editor &&
+                pane.transcript.displayedText == before && before.contains("登録した時点")
+        }
+        try await recorder.capture("restored", hold: 950)
+        try recorder.finish()
+    }
+}
+
+@MainActor
+private final class Recorder {
+    private struct Frame: Encodable {
+        let name: String?
+        let file: String?
+        let source: String
+        let holdMs: Int
+        let panelPoints: CGSize
+        let petPoints: CGSize
+        let canvasPoints: CGSize
+        let scale: CGFloat
+    }
+
+    private let panel: NSWindow
+    private let output: URL
+    private var frames = [Frame]()
+    private var count = 0
+    let backdrop: NSWindow
+
+    init(panel: NSWindow, output: URL) throws {
+        guard let screen = panel.screen else { throw CaptureError("Missing GUI session") }
+        self.panel = panel
+        self.output = output
+        try FileManager.default.createDirectory(at: output.appendingPathComponent("frames"),
+                                                withIntermediateDirectories: true)
+        let bounds = screen.visibleFrame
+        let top = min(bounds.maxY, panel.frame.maxY + 98)
+        let bottom = max(bounds.minY, top - 750)
+        let region = CGRect(x: panel.frame.minX - 42, y: bottom, width: panel.frame.width + 84,
+                            height: top - bottom).integral.intersection(bounds)
+        backdrop = NSWindow(contentRect: region, styleMask: .borderless, backing: .buffered, defer: false)
+        backdrop.isOpaque = true
+        backdrop.isReleasedWhenClosed = false
+        backdrop.ignoresMouseEvents = true
+        backdrop.hasShadow = false
+        backdrop.animationBehavior = .none
+        backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue - 1)
+        backdrop.orderFront(nil)
+    }
+
+    func capture(_ name: String?, hold: Int) async throws {
+        let dark = NSApp.appearance?.name == .darkAqua
+        backdrop.backgroundColor = dark ? NSColor(srgbRed: 0.13, green: 0.18, blue: 0.24, alpha: 1)
+                                        : NSColor(srgbRed: 0.78, green: 0.85, blue: 0.91, alpha: 1)
+        try await Task.sleep(for: .milliseconds(name == nil ? 50 : 210))
+        let pet = panel.childWindows?.first { $0.isVisible && $0.contentView is PetView }
+        let region = backdrop.frame
+        guard panel.isVisible == (name != "dismissed"), panel.isVisible == (pet != nil)
+        else { throw CaptureError("Unexpected panel/pet visibility at \(name ?? "frame")") }
+        if panel.isVisible {
+            guard let pet, region.contains(panel.frame.union(pet.frame))
+            else { throw CaptureError("Missing or clipped panel/pet at \(name ?? "frame")") }
+        }
+        for window in [backdrop, panel, pet].compactMap({ $0 }) {
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        CATransaction.flush()
+        try await Task.sleep(for: .milliseconds(40))
+
+        let rep: NSBitmapImageRep
+        let source: String
+        if let shot = try? screenImage(pet: pet), verified(shot, dark: dark) {
+            rep = shot
+            source = "screencapture -R"
+        } else {
+            rep = try viewImage(pet: pet)
+            source = "AppKit cacheDisplay + pet CALayer on opaque windowBackgroundColor"
+            guard verified(rep, dark: dark) else { throw CaptureError("Empty frame at \(name ?? "stream")") }
+        }
+        let scale = CGFloat(rep.pixelsWide) / region.width
+        let file = hold == 0 ? nil : String(format: "frames/%03d.png", count)
+        if let file {
+            try save(rep, to: file)
+            count += 1
+        }
+        if let name, let pet, let image = rep.cgImage {
+            let box = panel.frame.union(pet.frame).insetBy(dx: -42, dy: -32).intersection(region)
+            let crop = CGRect(x: (box.minX - region.minX) * scale, y: (region.maxY - box.maxY) * scale,
+                              width: box.width * scale, height: box.height * scale)
+            guard let cropped = image.cropping(to: crop.integral) else { throw CaptureError("Crop failed") }
+            try save(NSBitmapImageRep(cgImage: cropped), to: name + ".png")
+        }
+        frames.append(Frame(name: name, file: file, source: source, holdMs: hold,
+                            panelPoints: panel.isVisible ? panel.frame.size : .zero,
+                            petPoints: pet?.frame.size ?? .zero, canvasPoints: region.size, scale: scale))
+    }
+
+    func finish() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(frames).write(to: output.appendingPathComponent("capture.json"), options: .atomic)
+    }
+
+    private func save(_ rep: NSBitmapImageRep, to name: String) throws {
+        guard let png = rep.representation(using: .png, properties: [:]) else { throw CaptureError("PNG failed") }
+        try png.write(to: output.appendingPathComponent(name), options: .atomic)
+    }
+
+    // Only an isolated CI GUI session may use a screen capture. Reject any overlapping
+    // window except this panel and its own child, both before and after the capture.
+    private func screenImage(pet: NSWindow?) throws -> NSBitmapImageRep? {
+        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
+              CGPreflightScreenCaptureAccess(), let main = NSScreen.screens.first,
+              backdrop.isVisible, backdrop.isOpaque, backdrop.screen?.visibleFrame.contains(backdrop.frame) == true
+        else { return nil }
+        let region = backdrop.frame
+        let rect = CGRect(x: region.minX, y: main.frame.maxY - region.maxY,
+                          width: region.width, height: region.height)
+        guard rect == rect.integral, rect.width <= 800, rect.height <= 760 else { return nil }
+        let allowed = [panel.windowNumber, pet?.windowNumber].compactMap { $0 }
+        func covered() -> Bool {
+            guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements],
+                CGWindowID(backdrop.windowNumber)) as? [[String: Any]] else { return false }
+            return windows.allSatisfy { item in
+                guard let id = item[kCGWindowNumber as String] as? Int,
+                      let bounds = item[kCGWindowBounds as String] as? [String: Any],
+                      let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+                return !frame.intersects(rect) || allowed.contains(id)
+            }
+        }
+        guard covered() else { return nil }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: path) }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        task.arguments = ["-x", "-R\(Int(rect.minX)),\(Int(rect.minY)),\(Int(rect.width)),\(Int(rect.height))", path.path]
+        try task.run()
+        task.waitUntilExit()
+        guard task.terminationStatus == 0, covered() else { return nil }
+        return NSBitmapImageRep(data: try Data(contentsOf: path))
+    }
+
+    // Preserve real AppKit layout, text, controls and pet artwork when TCC excludes
+    // screen capture. WindowServer glass, shadows and live motion are absent here.
+    private func viewImage(pet: NSWindow?) throws -> NSBitmapImageRep {
+        let region = backdrop.frame
+        let scale = backdrop.backingScaleFactor
+        guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(region.width * scale),
+              pixelsHigh: Int(region.height * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+              isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let graphics = NSGraphicsContext(bitmapImageRep: image) else { throw CaptureError("No drawing context") }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = graphics
+        let context = graphics.cgContext
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -region.minX, y: -region.minY)
+        context.setFillColor(backdrop.backgroundColor.cgColor)
+        context.fill(region)
+        guard panel.isVisible, let root = panel.contentView, let pet else { return image }
+        guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds)
+        else { throw CaptureError("No AppKit view bitmap") }
+        panel.effectiveAppearance.performAsCurrentDrawingAppearance {
+            root.cacheDisplay(in: root.bounds, to: rep)
+            var radius = root.layer?.cornerRadius ?? 0
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *), let glass = root as? NSGlassEffectView { radius = glass.cornerRadius }
+            #endif
+            NSColor.windowBackgroundColor.setFill()
+            NSBezierPath(roundedRect: panel.frame, xRadius: radius, yRadius: radius).fill()
+            _ = rep.draw(in: panel.frame)
+        }
+        context.translateBy(x: pet.frame.minX, y: pet.frame.minY)
+        pet.contentView?.layer?.render(in: context)
+        return image
+    }
+
+    private func verified(_ image: NSBitmapImageRep, dark: Bool) -> Bool {
+        let width = image.pixelsWide, height = image.pixelsHigh
+        guard width > 0, height > 0, abs(CGFloat(width) / backdrop.frame.width -
+                CGFloat(height) / backdrop.frame.height) < 0.01,
+              let edge = image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB),
+              abs(edge.blueComponent - backdrop.backgroundColor.blueComponent) < 0.09 else { return false }
+        guard panel.isVisible else { return true }
+        // Calico has ginger fur, and both the empty editor and transcript have
+        // contrasting glyphs. Check pixels as well as the transcript model.
+        var ginger = 0, ink = 0
+        let scale = CGFloat(width) / backdrop.frame.width
+        let step = max(1, Int(2 * scale))
+        for y in stride(from: 0, to: height, by: step) {
+            for x in stride(from: 0, to: width, by: step) {
+                guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if x > width * 2 / 3 && c.redComponent > 0.7 && c.redComponent - c.blueComponent > 0.35 {
+                    ginger += 1
+                }
+                if x < width * 2 / 3 && (dark ? c.greenComponent > 0.6 : c.greenComponent < 0.78) { ink += 1 }
+                if ginger > 8 && ink > 3 { return true }
+            }
+        }
+        return false
+    }
+}
+#endif

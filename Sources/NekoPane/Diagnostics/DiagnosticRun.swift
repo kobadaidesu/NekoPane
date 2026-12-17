@@ -1,0 +1,79 @@
+#if NEKOPANE_DIAGNOSTICS
+import AppKit
+import Darwin
+import NekoCore
+
+@MainActor
+enum DiagnosticRun {
+    private static var stopSource: DispatchSourceSignal?
+
+    static func recognizes(_ arguments: [String]) -> Bool {
+        guard let mode = arguments.first else { return false }
+        return ["--screenshots", "--panel-performance", "--measure-idle", "--measure-with-codex",
+                "--measure-after-stream"].contains(mode)
+    }
+
+    static func start(_ app: NekoDelegate, arguments: [String]) async {
+        guard app.diagnostics, let root = app.directory, UUID(uuidString: root.lastPathComponent) != nil,
+              root.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL
+        else { exit(1) }
+        do {
+            guard arguments.count >= 2 else { throw Failure("Expected an output path") }
+            let output = URL(fileURLWithPath: arguments[1])
+            switch arguments[0] {
+            case "--screenshots": try await ScreenRun.run(app.controller, output: output)
+            case "--panel-performance": try await PanelPerformance.run(app.controller, output: output)
+            default:
+                try await measure(app, arguments: arguments, marker: output)
+                return
+            }
+            await finish(app, status: 0)
+        } catch {
+            FileHandle.standardError.write(Data("Diagnostic failed. \(error.localizedDescription) (\(error))\n".utf8))
+            await finish(app, status: 1)
+        }
+    }
+
+    private struct Failure: LocalizedError {
+        let message: String
+        init(_ message: String) { self.message = message }
+        var errorDescription: String? { message }
+    }
+
+    private static func measure(_ app: NekoDelegate, arguments: [String], marker: URL) async throws {
+        app.controller.shortcuts.registerGlobal { [weak app] command in app?.controller.perform(command) }
+        var characters = 0
+        switch arguments[0] {
+        case "--measure-idle": break
+        case "--measure-with-codex":
+            guard arguments.count == 3 else { throw Failure("Missing native Codex path") }
+            try await app.selectCLI(URL(fileURLWithPath: arguments[2]))
+            guard try await !app.cli.isSignedIn(), try await !app.cli.models().isEmpty
+            else { throw Failure("Expected an isolated, signed-out server with a model catalog") }
+        case "--measure-after-stream":
+            characters = try await PanelPerformance.renderAndHide(app.controller)
+        default: throw Failure("Unknown measurement")
+        }
+
+        signal(SIGTERM, SIG_IGN)
+        let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        stop.setEventHandler { Task { @MainActor in await finish(app, status: 0) } }
+        stopSource = stop
+        stop.resume()
+        let state: [String: Any] = [
+            "pid": getpid(), "ready": true, "footprintBytes": try PanelPerformance.footprint(),
+            "streamedCharacters": characters
+        ]
+        try JSONSerialization.data(withJSONObject: state).write(to: marker, options: .atomic)
+    }
+
+    private static func finish(_ app: NekoDelegate, status: Int32) async {
+        stopSource?.cancel()
+        app.controller.shortcuts.unregisterGlobal()
+        app.controller.hide(restore: false)
+        await app.cli.shutdown()
+        try? FileManager.default.removeItem(at: app.directory)
+        exit(status)
+    }
+}
+#endif
