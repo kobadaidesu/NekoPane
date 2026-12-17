@@ -257,6 +257,7 @@ enum EditorProbe {
             if let failure = checks.first(where: { !$0.value }) { throw Failure("App switch failed: \(failure.key)") }
             report["appSwitch"] = checks
         }
+        let closing = ContinuousClock.now
         try await dismiss()
         try JSONSerialization.data(withJSONObject: report).write(to: output, options: .atomic)
         if canPost {
@@ -273,6 +274,24 @@ enum EditorProbe {
             try await wait("VS Code did not acknowledge Left Arrow with the panel process still alive") {
                 FileManager.default.fileExists(atPath: root.appendingPathComponent("caret").path)
             }
+        }
+        if loopback {
+            controller.shortcuts.unregisterGlobal()
+            let status = root.appendingPathComponent("codex-status")
+            func relay(_ state: String) -> Bool { (try? Data(contentsOf: status)) == Data(state.utf8) }
+            guard await app.cli.isRunning, relay("started") else { throw Failure("No server after Escape") }
+            try await Task.sleep(until: closing.advanced(by: .seconds(29)), clock: .continuous)
+            guard await app.cli.isRunning, relay("started") else { throw Failure("Server stopped prematurely") }
+            try await wait("Server did not exit during idle") { relay("exited") }
+            let elapsed = closing.duration(to: .now)
+            guard elapsed >= .seconds(30), await !app.cli.isRunning, !controller.visible,
+                  controller.session === chat, chat.exchanges == exchanges, chat.threadID == thread,
+                  transcript.displayedText == original else { throw Failure("Idle shutdown changed the conversation") }
+            let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+            let idle: [String: Any] = ["exitObservedSeconds": seconds, "liveAt29Seconds": true,
+                                      "conversationPreserved": true, "hidden": true]
+            try JSONSerialization.data(withJSONObject: idle).write(
+                to: root.appendingPathComponent("idle.json"), options: .atomic)
         }
     }
 }

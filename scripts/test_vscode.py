@@ -101,7 +101,7 @@ def run_probe(root, diagnostic, env, codex):
             seen.append(part)
 
     with client_fixture(root, codex, stream) as requests:
-        subprocess.run(command, cwd=root, env={**env, "NEKOPANE_EDITOR_CODEX": "1"}, check=True, timeout=45)
+        subprocess.run(command, cwd=root, env={**env, "NEKOPANE_EDITOR_CODEX": "1"}, check=True, timeout=85)
         check(len(requests) == 2, "Expected two Go turns through the local provider")
         app_ids = ("com.microsoft.VSCode", "Visual Studio Code", "org.nekopane.tests.Context")
         evidence = request_checks(requests, root, app_ids)
@@ -180,6 +180,15 @@ def exercise(root, code, diagnostic, codex=None, switch_app=False):
               for name in ["before", "after", "reopened", "panel"]}
     if evidence is not None:
         report["codex"] = evidence
+        idle = json.loads((root / "idle.json").read_text())
+        flags = {"liveAt29Seconds", "conversationPreserved", "hidden"}
+        if not isinstance(idle, dict) or idle.keys() != flags | {"exitObservedSeconds"}:
+            raise RuntimeError("Unexpected idle report")
+        elapsed = idle["exitObservedSeconds"]
+        if (not isinstance(elapsed, (int, float)) or not 30 <= elapsed < 40
+                or not all(idle[key] is True for key in flags)):
+            raise RuntimeError("Missing clean idle shutdown before NekoPane quit")
+        report["idle"] = idle
     if switch_app:
         checks = report["panel"].get("appSwitch", {})
         required = {"differentChatID", "differentAppContext", "noOtherTurns", "originalRestored",
