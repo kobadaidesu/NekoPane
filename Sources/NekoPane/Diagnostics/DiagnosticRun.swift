@@ -93,7 +93,8 @@ enum DiagnosticRun {
             if mode == "noFollow" { app.controller.pane.transcript.skipFollowing = true }
             func trial() async throws -> Int {
                 if let plain { return try await plain.run() }
-                return try await PanelPerformance.renderAndHide(app.controller, checkEnd: mode != "noFollow")
+                let checkEnd = mode != "noFollow" && mode != "noVerify"
+                return try await PanelPerformance.renderAndHide(app.controller, checkEnd: checkEnd)
             }
             characters = try await trial()
             try writeMarker(marker.appendingPathExtension("warm"), characters: characters)

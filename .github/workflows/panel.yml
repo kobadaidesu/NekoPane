@@ -44,7 +44,7 @@ jobs:
           panel=$(scripts/diagnostics.sh)
           test -x "$panel"
           echo "PANEL=$panel" >> "$GITHUB_ENV"
-      - name: Compare allocations during ten replies with four native controls
+      - name: Compare allocations during ten replies with five native controls
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: |
           set -o pipefail

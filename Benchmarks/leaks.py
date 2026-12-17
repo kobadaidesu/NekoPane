@@ -125,7 +125,7 @@ def main():
         parser.error("Requires macOS with /usr/bin/leaks")
     try:
         report = {}
-        for variant in ["panel", "noBackdrop", "noFollow", "textKit", "legacy"]:
+        for variant in ["panel", "noBackdrop", "noVerify", "noFollow", "textKit", "legacy"]:
             report[variant] = trial(args.app.resolve(strict=True), variant)
             print(json.dumps({variant: report[variant]}), file=sys.stderr, flush=True)
     except InvalidScan as error:
