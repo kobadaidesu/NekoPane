@@ -64,6 +64,7 @@ enum PanelPerformance {
         let fixture = Fixture()
         let probe = ScrollProfile(variant)
         ScrollProfile.active = probe
+        let fixtureStart = CACurrentMediaTime()
         guard let job = controller.session?.send(Question("Fixture"), via: fixture),
               let screen = controller.panel.screen else { throw Failure("Could not start scroll profile") }
         await job.value
@@ -72,6 +73,7 @@ enum PanelPerformance {
         try verify(controller, fixture: fixture)
         let (scroll, text) = try document(controller.pane.transcript)
         let original = text.string
+        let fixtureToVerifiedMs = (CACurrentMediaTime() - fixtureStart) * 1000
         if variant == .singleStyle {
             let style = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
             text.textStorage?.setAttributedString(NSAttributedString(string: original, attributes: [.font: style]))
@@ -80,9 +82,31 @@ enum PanelPerformance {
         if variant == .sampled {
             try Data().write(to: output.appendingPathExtension("ready"), options: .atomic)
         }
-        let metrics = try await pacedScroll(scroll, screen: screen)
-        guard original == text.string else { throw Failure("Text changed in profile") }
-        let trial: [String: Any] = ["variant": variant.rawValue, "scroll": metrics, "drawing": probe.report()]
+        var passes = [[String: Any]]()
+        for _ in 0..<(probe.comparing ? 2 : 1) {
+            let metrics = try await pacedScroll(scroll, screen: screen)
+            guard original == text.string else { throw Failure("Text changed in profile") }
+            passes.append(["scroll": metrics, "drawing": probe.report()])
+        }
+        var trial: [String: Any]
+        if probe.comparing {
+            guard let setup = probe.setup, fixture.source.count == 100_000,
+                  let session = controller.session, !session.busy, session.lastAnswer == fixture.source
+            else { throw Failure("Incomplete profile fixture") }
+            controller.pane.transcript.scrollToEnd()
+            flush(controller.panel)
+            try verify(controller, fixture: fixture)
+            trial = [
+                "setup": setup, "passes": passes, "fixtureToVerifiedMs": fixtureToVerifiedMs,
+                "screenMaximumHz": screen.maximumFramesPerSecond, "backingScale": Double(screen.backingScaleFactor),
+                "viewportWidthPt": Double(scroll.documentVisibleRect.width),
+                "viewportHeightPt": Double(scroll.documentVisibleRect.height),
+                "sourceCharacters": fixture.source.count, "codeRoundTrip": true, "endMarkerVisible": true,
+            ]
+        } else {
+            trial = passes[0]
+        }
+        trial["variant"] = variant.rawValue
         try JSONSerialization.data(withJSONObject: trial, options: [.sortedKeys, .prettyPrinted])
             .write(to: output, options: .atomic)
     }
