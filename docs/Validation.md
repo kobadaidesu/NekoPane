@@ -12,15 +12,44 @@ The release question is whether someone can ask about selected Go code and get b
 
 The test inserts text directly into the native view and dispatches Return and Escape locally. It observes the effects in both processes. Check `panel.hotKeyEvents` and `leftArrowReachedGoEditor` in `editor.json`. On a desktop without event-posting permission the probe can invoke the controller directly and skips the final arrow. That path cannot verify a system shortcut.
 
+## Switch apps without carrying a draft across
+
+[A second macOS run](https://github.com/kobadaidesu/NekoPane/actions/runs/50050241565) repeated the conversation and inserted another app between the first Escape and the second Option-Space. The [test window](../scripts/vscode/ContextWindow.swift) used a fresh bundle identifier. The probe waited for that app to become frontmost and invoked NekoPane through its controller. The second conversation opened empty, with its own ID and no Codex thread.
+
+The probe staged a synthetic attachment and a draft through two separate text edits, then undid the second edit. Both Undo and Redo were available before the switch back. The helper’s draft and attachment stayed in its own conversation. VS Code recovered both original exchanges, with an empty composer and no attachment, Undo or Redo from the other app. The local provider received exactly two model requests, both from the Go conversation.
+
+The [full-screen report](measurements/full-screen.json) covers a separate document window in that run. The permission result applies to this test machine.
+
+## Release Codex while keeping the conversation
+
+[A repeat run](https://github.com/kobadaidesu/NekoPane/actions/runs/50055732338) added one check after the second Escape. The [editor report](measurements/editor.json) matched the earlier run on all seven app-switch checks and all three selection snapshots. The new `idle` section records what happened before the app quit.
+
+The diagnostic released its test shortcuts and waited. The app and its Codex relay still reported a running server at 29 seconds. After **30.216 seconds** the probe observed a clean server exit with the app still running. The hidden conversation retained the same session, two exchanges, thread ID and displayed text. This time includes the interval between checks. A pending turn, visible settings, sign-in or a temporary thread can keep the server alive.
+
+The [panel integration test](../Tests/NekoPaneTests/CodexPanelTests.swift) separately reopens a saved conversation and sends a follow-up after an explicit shutdown. A local Linux experiment combined the idle timer and a third message with stand-ins for AppKit. The real Swift client and Codex CLI delivered both earlier exchanges exactly once on restart. This passed with Swift 6.2.4 and CLI 0.172.0-alpha.2, and with Swift 6.4.4 and CLI 0.178.0. All responses came from local fixtures.
+
+## Delete only the confirmed conversation
+
+We reproduced a second timing problem with [a queued delete and a disposable database](../Tests/NekoCoreTests/ChatSessionTests.swift). Switching to a browser between confirming deletion and starting the task could clear the browser’s draft and selection. The test now verifies the draft, selection and both saved scopes. Returning to the editor and confirming again deletes only the editor’s conversation.
+
+For [the follow-up check](https://github.com/kobadaidesu/NekoPane/pull/44), a second SQLite connection held an exclusive lock during deletion. A local Swift harness used the controller methods with stand-ins for AppKit. The previous code opened the requested global conversation in 0 of 10 successful deletes. With the fix it opened the expected conversation in all ten attempts and in ten more with a forced storage failure, on both Swift 6.2.4 and 6.4.4.
+
+## Reach the relevant settings
+
+The [Mac setup test](https://github.com/kobadaidesu/NekoPane/actions/runs/50053436706) first requested General with Command-comma. It then sent a temporary question to a client without an executable. From that error, both the Settings button and Command-comma requested the ChatGPT tab. The in-memory session still contained just the original question. No browser login or child process started.
+
+The [four settings captures](design/README.md#settings) show a separate run with the actual window. The diagnostic checked that Settings became key. The packaged smoke test checks that the operating system sees the new window and the floating panel disappears.
+
 ## Other failure modes
 
 | Risk | Evidence and limits |
 | --- | --- |
 | Focus changes in full screen | The [second process](../Sources/NekoPane/Diagnostics/FullScreenProbe.swift) kept its full-screen document, display and active Space. Its selection stayed at UTF-16 range `[13, 5]`. Accessibility was denied and the pasteboard change count stayed fixed. |
 | Reading a protected field | [Policy tests](../Tests/NekoCoreTests/SelectionTests.swift) reject secure input and password roles before invoking the selection callback. Inspect the synthetic [attachment](design/attachment.png) and [review](design/review.png) separately. |
-| Shortcut collision or composition | [Keyboard tests](../Tests/NekoPaneTests/ShortcutTests.swift) cover an occupied global key, persistence, both languages and marked text. [Panel tests](../Tests/NekoPaneTests/PanelTests.swift) exercise marked text during refresh, keyboard routing and hiding a running answer. |
+| Shortcut collision or composition | [Keyboard tests](../Tests/NekoPaneTests/ShortcutTests.swift) cover an occupied global key, persistence, both languages and marked text. [Panel tests](../Tests/NekoPaneTests/PanelTests.swift) exercise marked text during refresh, keyboard paging without moving a draft selection and hiding a running answer. |
 | Late results and mixed contexts | [Session tests](../Tests/NekoCoreTests/ChatSessionTests.swift) exercise changes of app, draft history, deletion and interruption. [SQLite tests](../Tests/NekoCoreTests/HistoryTests.swift) reopen stored turns under their original scope. |
 | App Server crash or lost transport | [Client tests](../Tests/NekoCoreTests/CodexClientTests.swift) cover reordered notifications, cancellation before and after submission, timeouts, large streams, process death without automatic replay and malformed data. The [protocol probe](codex-probe.md) checks both real transports. |
+| Discarded temporary conversations | [Memory checks](../Benchmarks/leaks.md) verify the release of the previous session and compare allocations in the same running Mac process. |
 | Incomplete Markdown or clipped replies | [Parser tests](../Tests/NekoCoreTests/MarkdownTests.swift) compare final and incremental text. [TextKit tests](../Tests/NekoPaneTests/TranscriptTests.swift) check selection, code ranges, color contrast and scrolling. [Performance results](Benchmarks.md) cover 100,000 characters, hidden delivery and reopening, and 2,000 warm invocations. |
 | Shipping the wrong binary | [Distribution](Release.md) verifies both slices, checksums, the mounted image, a fresh database and an actual launch. Diagnostic commands use a separate build. |
 

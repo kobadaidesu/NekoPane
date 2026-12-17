@@ -21,6 +21,17 @@ The attachment is a fixed snippet inserted into the draft. These images verify t
 
 The hosted desktop did not provide a usable screen capture. The recorder used AppKit’s `cacheDisplay` on the live panel content, composited the pet layer and used an opaque system background on a solid canvas. The images show the native text, spacing and controls. Check glass, shadow, color blending and motion on a Mac. The GIF uses scripted pauses and sampled states. Use the timing probes to measure speed.
 
+## Settings
+
+In [a later native run](https://github.com/kobadaidesu/NekoPane/actions/runs/50052674003), Command-comma hid the panel and opened a key Settings window. The recorder captured the content area of each tab over the system window background. The isolated profile had no CLI. The test checked that no Codex process started.
+
+| Tab | What to check |
+| --- | --- |
+| [General](settings-general.png) | Per-app context is selected. The user can open macOS Accessibility settings and the local history folder. |
+| [ChatGPT](settings-account.png) | Sign-in stays disabled until an executable is available. Choose a file, ask for automatic detection or open the installation instructions. |
+| [Shortcuts](settings-shortcuts.png) | The two global shortcuts appear first. All 17 controls and Restore Defaults fit without scrolling. |
+| [Pet](settings-pet.png) | The built-in calico rests above the panel. Keeping it on the desktop is optional. |
+
 ## Record another run
 
 Use a clean Mac desktop. Quit the normal app first. The [capture code](../../Sources/NekoPane/Diagnostics/ScreenRun.swift) is compiled only for a diagnostic build.

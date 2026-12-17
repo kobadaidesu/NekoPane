@@ -30,3 +30,22 @@ The JSON contains raw samples and summaries per mode. Each metric includes the s
 - `windowserver_*` reflects the shared desktop when the same WindowServer process is observable at both boundaries. Keep this context separate from the app's totals. Display refresh, other windows and background work all affect it.
 
 The script rejects an unexpected server count, changed descendant sets, missing readiness, incomplete streams and nonzero exit codes. Processes that start and finish entirely between snapshots are outside the measurement. Use Instruments to investigate short-lived jobs, energy use or growth during a longer session.
+
+## Measure the UI with native counters
+
+To estimate lower CPU rates, compile the [Darwin sampler](IdleUsage.swift) on a Mac with Xcode 26. Quit the regular app first. Use a disposable desktop to avoid shortcut conflicts. Set `NEKOPANE_TEST_CODEX` to the native executable as above.
+
+```sh
+mkdir -p .build
+swiftc -O -swift-version 6 Benchmarks/IdleUsage.swift -o .build/IdleUsage
+.build/IdleUsage "$(scripts/diagnostics.sh)" --codex "$NEKOPANE_TEST_CODEX" \
+    --runs 11 --settle 8 --seconds 20 > .build/idle-usage.json
+```
+
+The [workflow](../.github/workflows/idle.yml) checks each mode once before the longer run. The sampler rotates the order of the menu, hidden answer and combined modes. Omit `--codex` for just the first two. Each trial verifies the process IDs and start times at both snapshots. The combined mode requires one direct child with no descendants at either boundary.
+
+- Unprefixed counters describe the UI. The UI footprint includes a reading at readiness. CPU combines user and system time over each process’s measured interval.
+- `codex_` counters belong to the idle, signed-out server. The sampler reads the UI and then the server. `max_snapshot_gap_ms` records the larger of the two gaps between those reads.
+- `pair_` values sum CPU percentages and physical footprints within a trial. The sampler computes percentiles after summing. The two-process footprint is a sum of Darwin accounting values. Use the separate `ps` study for RSS.
+
+The platform-idle wake count can overlap the interrupt wake count. A missing `energy_nj` or a null summary means the sampler could not obtain a usable change in task energy. These counters cannot establish a Mac’s total power use. See the [results and limitations](../docs/Benchmarks.md).

@@ -10,6 +10,8 @@ The [Swift package](../Package.swift) builds the menu bar executable on macOS. `
 
 [ChatLibrary](../Sources/NekoCore/ChatLibrary.swift) selects a conversation on the main actor. Each saved conversation has a local UUID and a global or app-specific scope. Temporary conversations have no storage key. A revision check prevents an older database read from replacing a newer selection.
 
+The delete action carries the session the user confirmed into the queued task. If they switch conversations before the task starts, the library cancels the request. Once deletion starts, it uses the original scope and UUID. A pending switch takes precedence over showing a fresh chat when the delete finishes.
+
 [QuickPanel](../Sources/NekoPane/Panel/QuickPanel.swift) can become the key window without activating NekoPane. It uses Liquid Glass on macOS 26 with a compatible SDK and a visual effect view on earlier systems. During text composition, the input method handles Return and Escape first. Otherwise Escape closes an open command palette before it hides the panel.
 
 ## Send and save a turn
@@ -31,7 +33,9 @@ The [HistoryStore](../Sources/NekoCore/HistoryStore.swift) actor owns the SQLite
 
 The first text changes the session to `streaming`. The visible panel processes the first chunk without waiting for a timer. For a continuous stream it schedules the next text mutation from the last one, typically every two display intervals. This targets 30–60 text updates per second while leaving time for input and scrolling. Sparse chunks can arrive after the deadline and display immediately. Actual presentation depends on layout and drawing costs.
 
-[MarkdownStream](../Sources/NekoCore/Markdown/MarkdownStream.swift) keeps the unfinished line and open code fence. It emits complete rows and a replaceable preview. For a long unfinished line, the parser appends plain text until the line ends. [TranscriptView](../Sources/NekoPane/Transcript/TranscriptView.swift) updates the tail of a selectable TextKit 2 document. Scrolling up suspends automatic following. The original answer remains available for copying.
+[MarkdownStream](../Sources/NekoCore/Markdown/MarkdownStream.swift) keeps the unfinished line and open code fence. It emits complete rows and a replaceable preview. For a long unfinished line, the parser appends plain text until the line ends. [TranscriptView](../Sources/NekoPane/Transcript/TranscriptView.swift) updates the tail of a selectable TextKit 2 document. The original answer remains available for copying.
+
+When following a reply, the view completes pending text layout before scrolling the clip view to the bottom. [Allocation measurements](../Benchmarks/leaks.md) explain that order. Scrolling up pauses automatic following. End resumes it without changing the selection.
 
 The hidden panel skips transcript updates. It records the byte count of unread UTF-8 deltas, including any pending display batch. Reopening the same session appends that suffix from the authoritative answer and preserves the reading position. A correction replaces the current answer. A new turn begun while hidden or a different session object requires a full rebuild. The optional [pet](Pets.md) plays short animations on state changes. Its desktop sleeping pose stays still.
 

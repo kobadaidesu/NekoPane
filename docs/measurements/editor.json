@@ -1,0 +1,80 @@
+{
+  "after": {
+    "active": [
+      5,
+      9
+    ],
+    "anchor": [
+      5,
+      4
+    ],
+    "focused": true,
+    "modified": false,
+    "trusted": false,
+    "version": "1.151.0"
+  },
+  "before": {
+    "active": [
+      5,
+      9
+    ],
+    "anchor": [
+      5,
+      4
+    ],
+    "focused": true,
+    "modified": false,
+    "trusted": false,
+    "version": "1.151.0"
+  },
+  "codex": {
+    "exactQuestion": true,
+    "firstChunkDisplayedBeforeCompletion": true,
+    "followUpWithExactGoAnswer": true,
+    "noAppIdentifiers": true,
+    "noLocalPath": true,
+    "noTools": true,
+    "serverExited": true,
+    "streamedWithoutStorage": true
+  },
+  "idle": {
+    "conversationPreserved": true,
+    "exitObservedSeconds": 30.216195875,
+    "hidden": true,
+    "liveAt29Seconds": true
+  },
+  "leftArrowReachedGoEditor": true,
+  "panel": {
+    "answerHeightPt": 400,
+    "appSwitch": {
+      "attachmentIsolated": true,
+      "differentAppContext": true,
+      "differentChatID": true,
+      "draftIsolated": true,
+      "noOtherTurns": true,
+      "originalRestored": true,
+      "undoCleared": true
+    },
+    "chunks": 11,
+    "context": "com.microsoft.VSCode",
+    "hotKeyEvents": 2,
+    "inputHeightPt": 64,
+    "invocation": "CGEvent",
+    "registered": "\u2325Space",
+    "turns": 2
+  },
+  "reopened": {
+    "active": [
+      5,
+      9
+    ],
+    "anchor": [
+      5,
+      4
+    ],
+    "focused": true,
+    "modified": false,
+    "trusted": false,
+    "version": "1.151.0"
+  }
+}

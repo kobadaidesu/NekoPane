@@ -39,22 +39,46 @@ Keeping the transcript, draft selection and pet pose avoids reconstructing an un
 
 **Idle targets.** Darwin’s `phys_footprint` at readiness stayed under 50 MB. RSS at the second process snapshot exceeded 50 MB even with no panel. It counts resident mappings, including shared pages. The 0.5% CPU goal held in the 60-second bare-menu trials. The median exceeded 0.5% in the earlier ten-second intervals with either policy. Four of 11 deferred trials and three of 11 preloaded trials met the goal. Process CPU counters advance in 10 ms increments, approximately 0.1 percentage points per ten seconds. The longer settle and sample both change, so these runs cannot isolate a specific startup task. WindowServer CPU in the combined trials measured 0.000 / 0.859% for the whole desktop. These counters do not measure energy use.
 
+### Steady UI after a conversation
+
+The [native sampler](../Benchmarks/IdleUsage.swift) read the UI process’s Darwin counters twice, after eight seconds at rest and again about 20 seconds later. [The 33 fresh launches](https://github.com/kobadaidesu/NekoPane/actions/runs/50046539385) rotated the order of three modes across 11 rounds. These counters resolve smaller CPU changes than the process snapshots above. Each cell gives p50 / p95. Footprint is measured at the end of the interval.
+
+| Mode | UI CPU (% of one core) | UI footprint (MB) | Interrupt wakes/s | Platform-idle wakes/s |
+| --- | ---: | ---: | ---: | ---: |
+| Menu and shortcuts | 0.096 / 0.157 | 10.57 / 10.62 | 5.34 / 8.79 | 2.89 / 5.63 |
+| Answer hidden after 100,000 characters | 0.133 / 0.215 | 30.97 / 31.95 | 5.76 / 7.69 | 4.76 / 6.07 |
+| Same answer with idle Codex running | 0.155 / 0.202 | 31.20 / 31.62 | 4.84 / 8.04 | 3.79 / 5.94 |
+
+Every [UI sample](measurements/wakeups.tsv) used less than 0.5% of one core. The third row excludes the server’s own work. Platform-idle and interrupt wake counts can overlap. Never add the two rates. Neither measures all sources of system activity. None of the samples provided a usable task energy delta. Measure power on a physical Mac before drawing conclusions about battery impact.
+
 ### Total cost with Codex
 
 The CLI was a real, isolated, signed-out Codex 0.178.0 process that had read account status and the model catalog. The combined test used a separate scripted provider to generate the long answer. An authenticated turn and active model work can have different costs.
+
+In [a second steady-state study](https://github.com/kobadaidesu/NekoPane/actions/runs/50054950417) the sampler read both processes, starting eight seconds after readiness and measuring about 20 seconds. Each row shows p50 / p95 across the same 11 runs with the 100,000-character answer hidden. The combined row uses the sum **within each run**. The largest gap between reading the UI and the child was 0.189 ms.
+
+| Process | CPU (% of one core) | Footprint at interval end (MB) |
+| --- | ---: | ---: |
+| NekoPane | 0.174 / 0.226 | 30.97 / 32.54 |
+| Codex | 0.168 / 0.258 | 20.86 / 21.04 |
+| Both | **0.340 / 0.470** | **51.93 / 53.38** |
+
+All 11 combined samples stayed below 0.5% CPU. The same [33-launch dataset](measurements/steady-pair.tsv) included two groups with no child. With just the menu, CPU was 0.095 / 0.198% and footprint was 10.59 / 10.60 MB. After hiding the answer, CPU was 0.199 / 0.284% and footprint was 31.25 / 32.74 MB. No process yielded a usable energy delta.
+
+For comparison, the following process snapshots cover ten seconds starting two seconds after readiness. They measure resident mappings (RSS) and use the coarser CPU counters described above.
 
 | Trial, 11 each | Codex RSS (MB) | Codex CPU (%) | Tree RSS (MB) | Tree CPU (%) |
 | --- | ---: | ---: | ---: | ---: |
 | Menu with Codex | 64.49 / 64.95 | 0.099 / 0.198 | 131.91 / 132.42 | 0.879 / 0.990 |
 | Hidden 100,000-character answer with Codex | 64.57 / 64.80 | 0.099 / 0.199 | 178.59 / 178.73 | 0.891 / 1.431 |
 
-The tree sums RSS and CPU across a stable set of processes in each trial, then takes percentiles. Shared pages can count twice. A normal saved conversation lets its server shut down after 30 idle seconds with the UI closed. A live temporary thread keeps it alive. See the [resource guide](../Benchmarks/resources.md) and [workflow](../.github/workflows/resources.yml) for exact launch and measurement commands.
+The tree sums RSS and CPU across a stable set of processes in each trial, then takes percentiles. Shared pages can count twice. Resource probes keep the server alive during measurement. In ordinary use, a saved conversation lets its server shut down after [30 idle seconds with the UI closed](Validation.md#release-codex-while-keeping-the-conversation). A live temporary thread keeps it alive. See the [resource guide](../Benchmarks/resources.md) and [workflow](../.github/workflows/resources.yml) for exact launch and measurement commands.
 
 ### Repeated warm invocations
 
 The same job ran 2,000 warm opens after five warm-ups. The key editor was ready in 8.09 / 22.21 ms. Client submission took **11.36 / 25.16 ms**, with seven samples over 50 ms and a maximum of 91.32 ms. The first and last sets of 500 took 7.44 / 21.39 and 14.23 / 25.40 ms respectively. Median latency increased within this run. A longer trace with pauses between invocations could distinguish host contention from a growing cost in the app.
 
-UI footprint at 0, 500, 1,000, 1,500 and 2,000 cycles was 21.32, 21.47, 21.74, 21.84 and 21.79 MB. The final increase was 475,136 bytes. This burst tests repeated use. A day of normal use and leak detection answer different questions.
+UI footprint at 0, 500, 1,000, 1,500 and 2,000 cycles was 21.32, 21.47, 21.74, 21.84 and 21.79 MB. The final increase was 475,136 bytes. This burst tests repeated use. A [separate leak check](../Benchmarks/leaks.md) tracks discarded conversations and new unreachable allocations across eleven 100,000-character answers. Neither test covers a full day of use.
 
 ## Streaming while the display refreshes
 
@@ -86,6 +110,19 @@ The native fixture includes a fenced Swift example, Japanese text and emoji. The
 
 The last two rows are a stress test that bypasses normal batching. The first three include the session. Hidden work avoids layout, leaving parsing, styling and layout of the unseen answer for reopening. Never add component medians together to predict end-to-end latency. A useful next trace separates TextKit’s first viewport, scrolling to the end and window submission on the same invocation.
 
+### Reopening while a reply finishes
+
+In a separate test the visible panel received the first 380 chunks (97,280 characters). The [probe](../Sources/NekoPane/Diagnostics/PanelPerformance.swift) allowed 180 ms for a 140 ms resize, flushed drawing and checked the visible prefix. It then hid the panel for eleven more chunks (2,720 characters). The timer starts at the next invocation. The probe required unchanged hidden text storage, a complete code block and the final marker in view.
+
+| Same conversation, 21 trials each | Key editor | Frame submitted | Over 50 ms |
+| --- | ---: | ---: | ---: |
+| [Rebuild the transcript](https://github.com/kobadaidesu/NekoPane/actions/runs/50044765255) | 78.64 / 103.82 | 84.72 / 113.48 | 21 |
+| [Apply the unread suffix](https://github.com/kobadaidesu/NekoPane/actions/runs/50047771455) | 22.56 / 40.61 | 32.32 / 49.94 | 1 |
+
+Keeping the same text storage also lets a reader select an earlier passage, hide the panel and return to that selection at the same scroll position. The [native test](../Tests/NekoPaneTests/PanelTests.swift) checks this separately. A replacement from the server still replaces the current answer. Changing conversations rebuilds the transcript.
+
+These were separate hosts. In the [same jobs](measurements/panel.tsv), the median empty-panel submission changed from 12.65 to 8.74 ms. The entire difference in the table cannot be attributed to the change. In the second job, all ten **fully unseen** replies still took over 50 ms to reopen, with a median of 67.84 ms and a maximum of 302.42 ms. Reusing the visible prefix cannot help when there is no prefix.
+
 ### Scroll cost
 
 Each trial moves 48 points per display callback, 60 steps in each direction starting 4,800 points into the document. Interval CPU comes from the main thread’s CPU clock. The skipped-slot estimate compares each display-link timestamp with the previous target and period. Callback gaps use a separate wall clock. Other work on the desktop can delay a callback.
@@ -100,7 +137,7 @@ The first run’s [separate controls](measurements/scroll.tsv) reached 52.17 and
 
 **The 8.33 ms budget remains open.** In the third run, 37 of 120 main-thread intervals exceeded it. A single-style control in the second run reached a CPU p95 of 7.62 ms. Profile syntax runs, paragraph layout and the compositor separately on a physical ProMotion display before claiming 120 fps. A refresh-rate cap only controls scheduling.
 
-**Why keep the paragraph walk?** We [tested a shortcut](https://github.com/kobadaidesu/NekoPane/actions/runs/50050509858) at [`f488e13`](https://github.com/kobadaidesu/NekoPane/commit/f488e139cf3d6254fd01523e54905308a3ac8a40). When both viewport edges lie inside the same code fence, the background can skip the middle paragraphs. Both processes produced matching background pixels at all 81 positions in a separate mixed document. During the timed scroll, the shortcut applied to zero of 480 eligible draws in one process and 160 of 480 in the other.
+**Why keep the paragraph walk?** We [tested a shortcut](https://github.com/kobadaidesu/NekoPane/actions/runs/50050509858) at [`f488e13`](https://github.com/kobadaidesu/NekoPane/commit/f488e139cf3d6254fd01523e54905308a3ac8a40). When both viewport edges lie inside the same code fence, the background can skip the middle paragraphs. Both processes produced matching background pixels at all 81 scroll steps in a separate mixed document. During the timed scroll, the shortcut applied to zero of 480 draws in one process and 160 of 480 in the other.
 
 Each process ran two rounds of walk, shortcut, shortcut, walk. Across [eight adjacent pairs](measurements/edge-lookup.tsv), the median of the per-trial CPU p50s went from 6.61 to 6.30 ms. The median of the p95s rose from 9.59 to 9.99 ms. Only three pairs improved at p95. We kept the existing walk. The next target is styled text layout.
 

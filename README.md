@@ -19,7 +19,7 @@ scripts/build.sh
 open dist/NekoPane.app
 ```
 
-1. Click the cat in the menu bar and open **Settings → ChatGPT**. If the CLI is missing, click **Choose…** and select the trusted `codex` executable. Prefer the native binary if a Node.js launcher works only in Terminal.
+1. Click the cat in the menu bar and open [**Settings → ChatGPT**](docs/design/settings-account.png). If the CLI is missing, click **Choose…** and select the trusted `codex` executable. Prefer the native binary if a Node.js launcher works only in Terminal.
 2. Click **Sign in with ChatGPT** and finish in your browser. Return to Settings and click **Refresh** if needed. Codex keeps a separate login for NekoPane in Keychain. Your plan’s limits apply.
 3. In VS Code, press **⌥ Space** and ask “In what order do deferred calls run in Go?” Press **Return**, then ask a follow-up. Scroll up to read earlier lines while the rest arrives. Press **Esc** to return to your editor. Open the panel again to continue.
 
@@ -60,7 +60,7 @@ The panel grows into a scrollable, selectable transcript with Markdown headings,
 
 On a MacBook, use **fn + ↑ / ↓** for a page and **fn + ← / →** for the start and end. When a long draft needs its own scrollbar, these keys scroll the draft.
 
-Change any binding in **Settings → Shortcuts**. If another app owns a global shortcut, an exclamation mark replaces the cat in the menu bar and the Shortcuts pane opens. Record a different combination there. NekoPane leaves other apps’ settings intact. The input method gets Return and Esc first during composition. Hiding the panel lets an answer finish in the background.
+Change any binding in [**Settings → Shortcuts**](docs/design/settings-shortcuts.png). If another app owns a global shortcut, an exclamation mark replaces the cat in the menu bar and the Shortcuts pane opens. Record a different combination there. NekoPane leaves other apps’ settings intact. The input method gets Return and Esc first during composition. Hiding the panel lets an answer finish in the background.
 
 ## What leaves the Mac
 

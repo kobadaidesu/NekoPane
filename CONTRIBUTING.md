@@ -29,10 +29,13 @@ On Linux, install Swift 6, `pkg-config` and SQLite development headers. `swift t
 | Pet drawing or import | [Sprite sheet contract](docs/Pets.md) and `swift test --filter sheet` |
 | Startup or idle work | [Resource sampling](Benchmarks/resources.md) and the panel diagnostics below |
 
-Run `swift test` for the full suite. Installed-CLI and loopback tests need explicit setup. Install the [official CLI](https://developers.openai.com/codex/cli) and use Python 3.11 or later. CI pins its CLI version in [ci-codex.sh](scripts/ci-codex.sh). The examples assume the native binary is on your path. If your installer provides a Node.js launcher, use the absolute path to the bundled native executable for `NEKOPANE_TEST_CODEX`.
+Use [check_suite.py](scripts/check_suite.py) to verify that every discovered test finished. It compares SwiftPM’s test list with the xUnit report from the same build. The loopback cases run separately below. A zero exit code alone can miss an early exit from the AppKit run loop.
+
+Install the [official CLI](https://developers.openai.com/codex/cli) and use Python 3.11 or later. CI pins its CLI version in [ci-codex.sh](scripts/ci-codex.sh). The examples assume the native binary is on your path. If your installer provides a Node.js launcher, use the absolute path to the bundled native executable for `NEKOPANE_TEST_CODEX`.
 
 ```sh
 export NEKOPANE_TEST_CODEX="$(command -v codex)"
+python3 scripts/check_suite.py
 python3 scripts/probe_codex.py
 python3 scripts/test_codex_behavior.py
 python3 scripts/test_codex_client.py --codex "$NEKOPANE_TEST_CODEX"
@@ -52,10 +55,11 @@ mkdir -p dist/evidence
 "$panel" --screenshots dist/evidence/demo -AppleLanguages "(ja)"
 "$panel" --panel-performance dist/evidence/panel.json
 python3 scripts/test_full_screen.py "$panel" dist/evidence/full-screen.json
-python3 scripts/test_vscode.py "$panel" --codex "$NEKOPANE_TEST_CODEX" --output dist/evidence/editor.json
+python3 scripts/test_vscode.py "$panel" --switch-app --codex "$NEKOPANE_TEST_CODEX" \
+    --output dist/evidence/editor.json
 ```
 
-The editor test uses VS Code in Applications. Pass `--download-if-missing` to use a temporary Microsoft-signed copy if needed. Omit `--codex` to test the panel with an in-memory reply. [Validation](docs/Validation.md) describes the expected results and the distinction between key events and direct invocation.
+The editor test uses VS Code in Applications. Pass `--download-if-missing` to use a temporary Microsoft-signed copy if needed. With `--codex`, the test waits about 30 seconds after the final Escape to verify that the idle server exits before NekoPane quits. Omit the flag for an in-memory reply without a child process. The `--switch-app` flag builds a disposable Cocoa app, brings it to the front and stages an unsent draft there before returning to VS Code. [Validation](docs/Validation.md) describes the expected results and the distinction between key events and direct invocation.
 
 For a visual change, check both system appearances, Increase Contrast, Reduce Motion, keyboard navigation and a Japanese input source. For a speed claim, keep the input, display, machine and build configuration fixed. Report the number of trials, median and p95 with both revisions. Separate local rendering, CLI work and remote inference.
 

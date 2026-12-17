@@ -23,9 +23,9 @@ shasum -a 256 -c NekoPane-*.sha256
 
 The script builds the app and creates a DMG, a ZIP, and a SHA-256 manifest for the version in [Info.plist](../Resources/Info.plist). It verifies the extracted ZIP and mounts the DMG read-only to check the app signature, executable, and Applications link.
 
-The [Distribution workflow](../.github/workflows/distribution.yml) launches the app on Apple silicon, checks the menu bar activation policy, requests a clean quit and checks the empty SQLite database. It transfers the exact ZIP to an Intel Mac running macOS 15, checks the hashes and signature, and runs that slice. Where the desktop permits keyboard events, both hosts must show the panel on Option-Space and hide it on Escape. Look for an explicit skip in the job log if event posting is unavailable.
+The [Distribution workflow](../.github/workflows/distribution.yml) launches the app on Apple silicon, checks the menu bar activation policy, requests a clean quit and checks the empty SQLite database. It transfers the exact ZIP to an Intel Mac running macOS 15, checks the hashes and signature, and runs that slice. Where the desktop permits keyboard events, both hosts must show the panel on Option-Space and hide it on Escape. After a second invocation, Command-comma must replace the floating panel with a normal-level Settings window. Look for an explicit skip in the job log if event posting is unavailable.
 
-[Both launches passed](https://github.com/kobadaidesu/NekoPane/actions/runs/50041000600) with event posting available. A separate diagnostic build on macOS 15.8.3 used Xcode 26.3 and Swift 6.2.4 to capture the fallback panel. macOS 14 is a deployment target and still needs a launch test.
+[Both launches and all three shortcuts passed](https://github.com/kobadaidesu/NekoPane/actions/runs/50052673809) with event posting available. A separate diagnostic build on macOS 15.8.3 used Xcode 26.3 and Swift 6.2.4 to capture the fallback panel and the four settings tabs. macOS 14 is a deployment target and still needs a launch test.
 
 Download `NekoPane-universal-adhoc` from a workflow run within 14 days. GitHub requires sign-in to download artifacts.
 

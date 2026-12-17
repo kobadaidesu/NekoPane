@@ -52,6 +52,19 @@ The loaded-list and account-read rows summarize per-trial medians of 11 calls ea
 
 The socket run waits for the endpoint, performs the [WebSocket handshake](https://github.com/openai/codex/blob/3abf31016e5dce07567454292571151829135df0/codex-rs/app-server-transport/src/transport/unix_socket.rs#L193-L233) at `ws://localhost/rpc` over the Unix socket, then sends one JSON message per frame. Reconnect retains its running process. [Stdio](https://github.com/openai/codex/blob/3abf31016e5dce07567454292571151829135df0/codex-rs/app-server-transport/src/transport/stdio.rs#L104-L151) sends one JSON message per line. Reconnect includes orderly shutdown and process startup. This comparison tests disconnection recovery. A server crash would force both clients to relaunch.
 
+## Recheck the CLI versions
+
+On the same Linux host, we repeated `--compare --runs 11` with the installed CLI and the version pinned in [Mac CI](../scripts/ci-codex.sh). Both transports verified 22 turns per version, including interruption and resumption. The four storage and failure tests also passed on each CLI. The numbers below are **median / p95 in milliseconds**, with 11 observations per row. The p95 is the slowest trial. The local provider supplies deterministic text and a simulated environment. These timings cannot predict model latency.
+
+| CLI | Transport | First local delta | Disconnect through resume |
+| --- | --- | ---: | ---: |
+| 0.172.0-alpha.2 | Stdio | 80.077 / 201.274 | 121.450 / 252.323 |
+| 0.172.0-alpha.2 | Unix socket | 76.239 / 180.102 | 30.650 / 71.483 |
+| 0.178.0 | Stdio | 79.689 / 240.287 | 109.644 / 367.514 |
+| 0.178.0 | Unix socket | 71.505 / 135.849 | 39.615 / 71.198 |
+
+The standard input and output transport works in a restricted test environment. The socket probe can fail before listening if the host isolates the [Codex daemon directory](https://github.com/openai/codex/blob/3abf31016e5dce07567454292571151829135df0/codex-rs/uds/src/daemon_directory.rs). Codex checks the directory owner and mode. The CLI selects the directory independently of `TMPDIR`, `CODEX_HOME` and the supplied socket name. We ran the comparison on the host with fresh profiles and left the directory permissions unchanged. The app requires only stdio.
+
 ## Idle child process
 
 In 21 separate stdio trials, each process completed a local reply and listed the resulting thread. The probe then allowed one second to settle, observed the child for ten seconds, and checked that a restart, follow-up, and interrupt still worked. All 21 trials passed.

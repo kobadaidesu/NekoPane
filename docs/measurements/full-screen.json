@@ -1,0 +1,22 @@
+{
+  "documentFullScreenDuringPanel": true,
+  "documentUnchanged": true,
+  "focusRestored": true,
+  "panel": {
+    "accessibilitySelection": "denied",
+    "draftLength": 13,
+    "isKey": true,
+    "isOnActiveSpace": true,
+    "pasteboardUnchanged": true,
+    "screen": 0,
+    "visible": true
+  },
+  "selectionAfter": [
+    13,
+    5
+  ],
+  "selectionBefore": [
+    13,
+    5
+  ]
+}
