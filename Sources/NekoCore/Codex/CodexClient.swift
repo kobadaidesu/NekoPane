@@ -88,7 +88,7 @@ public actor CodexClient: AnswerProvider {
             }
         }
         try await withTaskCancellationHandler {
-            try await run(request, live: live, emit: emit)
+            try await run(request, emit: emit)
         } onCancel: {
             Task { await self.interrupt(request.id) }
         }
@@ -146,7 +146,8 @@ private extension CodexClient {
         return ids
     }
 
-    func run(_ request: ChatRequest, live: LiveTurn, emit: @Sendable (ChatEvent) async -> Void) async throws {
+    func run(_ request: ChatRequest, emit: @Sendable (ChatEvent) async -> Void) async throws {
+        guard let live = requests[request.id] else { throw ChatFailure.cancelled }
         let server = try await ready()
         try live.checkActive()
         guard try await signedIn(on: server) else { throw ChatFailure.authentication }
@@ -156,7 +157,7 @@ private extension CodexClient {
         try live.checkActive()
         try profile.verifyInstructions()
         let thread = try await openThread(request, model: model, on: server)
-        guard threads[thread] == nil || threads[thread] === live else { throw ChatFailure.busy }
+        if let other = threads[thread], other !== live { throw ChatFailure.busy }
         threads[thread] = live
         live.threadID = thread
         if request.threadID == nil, live.cancelled || Task.isCancelled {
@@ -255,7 +256,7 @@ private extension CodexClient {
                 "clientInfo": ["name": "nekopane", "title": "NekoPane", "version": "0.1"],
                 "capabilities": ["experimentalApi": true]
             ], on: server)
-            try write(["method": "initialized"], on: server)
+            try write(encode(["method": "initialized"]), on: server)
             let config = try await call("config/read", ["includeLayers": false], on: server)
             try CodexProfile.validate(config["config"] as? RPCObject ?? [:])
             return server
@@ -297,9 +298,10 @@ private extension CodexClient {
         let id = nextID
         var packet: RPCObject = ["method": method, "id": id]
         packet["params"] = params
+        let bytes = try encode(packet)
         return try await withCheckedThrowingContinuation { reply in
             do {
-                try write(packet, on: server)
+                try write(bytes, on: server)
             } catch {
                 reply.resume(throwing: error)
                 return
@@ -312,12 +314,16 @@ private extension CodexClient {
         }
     }
 
-    func write(_ packet: RPCObject, on server: StdioTransport) throws {
-        guard connection === server else { throw ChatFailure.processExited }
+    func encode(_ packet: RPCObject) throws -> Data {
         guard var bytes = try? JSONSerialization.data(withJSONObject: packet) else {
             throw ChatFailure.protocolError
         }
         bytes.append(10)
+        return bytes
+    }
+
+    func write(_ bytes: Data, on server: StdioTransport) throws {
+        guard connection === server else { throw ChatFailure.processExited }
         server.write(bytes) { [weak self] in
             Task { await self?.disconnect(server, reason: .processExited) }
         }
@@ -328,7 +334,8 @@ private extension CodexClient {
         try lines.consume(batch) { packet in
             if let method = packet["method"] as? String {
                 if let id = packet["id"] {
-                    try write(["id": id, "error": ["code": -32601, "message": "Unsupported server request"]], on: server)
+                    let error: RPCObject = ["code": -32601, "message": "Unsupported server request"]
+                    try write(encode(["id": id, "error": error]), on: server)
                     return
                 }
                 if method == "account/updated" || method == "account/login/completed" {
