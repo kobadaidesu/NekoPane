@@ -34,14 +34,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func present(tab: PreferencesTab, login: Bool) {
+    func present(tab: PreferencesTab) {
         options.reload()
         options.tab = tab
         NSApp.activate()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
-        if login { options.login() }
-        else if tab == .account { options.refreshAccount() }
+        if tab == .account { options.refreshAccount() }
     }
 
     func checkLoginOnReturn() {
@@ -71,10 +70,11 @@ private final class Options: ObservableObject {
     @Published var petMessage = ""
     @Published var path = ""
     @Published var accountMessage = ""
-    @Published var signedIn = false
+    @Published var signedIn = false {
+        didSet { app.loadedPanel?.accountChanged(signedIn: signedIn) }
+    }
     @Published var busy = false
     @Published var waitingForLogin = false
-    private var expiry: Task<Void, Never>?
     private var completion: Task<Void, Never>?
     private var loginIssue: String?
     private var refreshAfterOperation = false
@@ -158,19 +158,23 @@ private final class Options: ObservableObject {
 
     private func endLogin(issue: String? = nil) {
         waitingForLogin = false
-        expiry?.cancel()
         completion?.cancel()
-        expiry = nil
         completion = nil
         loginIssue = issue
         if let issue { accountMessage = issue }
     }
 
     func login(storage: CodexLoginStorage = .keyring) {
+        guard !signedIn, !waitingForLogin else { return }
         run {
             self.endLogin()
             let login = try await self.app.beginLogin(storage: storage)
-            guard self.app.diagnostics, login.url.absoluteString == "https://auth.openai.com/test" else { throw ChatFailure.authentication }
+            guard self.app.diagnostics, login.url.absoluteString == "https://auth.openai.com/test" else {
+                await self.app.cli.cancelLogin()
+                self.accountMessage = localized("Couldn’t open the sign-in page. Check your default browser.",
+                                                "ログイン画面を開けません。既定のブラウザを確認してください。")
+                return
+            }
             self.waitingForLogin = true
             self.accountMessage = localized("Finish signing in with your browser, then return here.",
                                             "ブラウザでログインを完了してから、この画面に戻ってください。")
@@ -182,6 +186,10 @@ private final class Options: ObservableObject {
                     self.endLogin()
                     if self.busy { self.refreshAfterOperation = true }
                     else { self.refreshAccount() }
+                } else if success == nil {
+                    self.endLogin(issue: localized("Sign-in ended. Try again.",
+                                                   "ログインの待ち受けが終了しました。もう一度お試しください。"))
+                    self.app.scheduleShutdown()
                 } else {
                     let issue = storage == .keyring
                         ? localized("Sign-in failed. If Keychain is unavailable, try Sign in for this session.",
@@ -192,13 +200,14 @@ private final class Options: ObservableObject {
                     self.app.scheduleShutdown()
                 }
             }
-            self.expiry = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(300)) } catch { return }
-                guard !Task.isCancelled, let self else { return }
-                self.endLogin(issue: localized("Sign-in timed out. Try again.",
-                                               "ログインがタイムアウトしました。もう一度お試しください。"))
-                self.app.scheduleShutdown()
-            }
+        }
+    }
+
+    func cancelLogin() {
+        run {
+            self.endLogin()
+            await self.app.cli.cancelLogin()
+            try await self.readAccount()
         }
     }
 
@@ -334,6 +343,8 @@ private struct Preferences: View {
                 HStack {
                     if options.signedIn {
                         Button(localized("Sign out", "ログアウト"), action: options.logout)
+                    } else if options.waitingForLogin {
+                        Button(localized("Cancel sign-in", "ログインをキャンセル"), action: options.cancelLogin)
                     } else {
                         Button(localized("Sign in with ChatGPT", "ChatGPT でログイン")) { options.login() }
                             .disabled(options.path.isEmpty)
@@ -443,5 +454,23 @@ extension SettingsWindow {
         try await wait("Logout") { !options.signedIn && !options.busy && options.models.isEmpty }
         guard await !session.isRunning else { throw Failed(message: "Child running after logout") }
         print("PASS Sign-out stopped the child")
+        for scenario in ["pending", "callback-on-cancel"] {
+            try mode(scenario)
+            options.login(storage: .ephemeral)
+            try await wait("Browser in progress") { !options.busy && options.waitingForLogin }
+            options.cancelLogin()
+            try await wait("Canceled") { !options.busy && !options.waitingForLogin }
+            let expected = scenario == "callback-on-cancel"
+            guard options.signedIn == expected, try await session.isSignedIn() == expected
+                else { throw Failed(message: "UI disagreed with server on cancellation") }
+            if expected {
+                options.logout()
+                try await wait("Logout after callback race") { !options.signedIn && !options.busy }
+                print("PASS A simultaneous sign-in won the race with cancellation and the UI showed the session")
+            } else {
+                await session.shutdown()
+                print("PASS Cancel stopped browser sign-in and returned to signed-out choices")
+            }
+        }
     }
 }

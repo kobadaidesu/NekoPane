@@ -28,7 +28,7 @@ In [a later native run](https://github.com/kobadaidesu/NekoPane/actions/runs/500
 | Tab | What to check |
 | --- | --- |
 | [General](settings-general.png) | Per-app context is selected. The user can open macOS Accessibility settings and the local history folder. |
-| [ChatGPT](settings-account.png) | Sign-in stays disabled until an executable is available. Choose a file, ask for automatic detection or open the installation instructions. |
+| [ChatGPT](settings-account.png) | The [0.1.2 capture](https://github.com/kobadaidesu/NekoPane/actions/runs/50088772220) shows the Keychain and session sign-in choices. Both stay disabled until an executable is available. |
 | [Shortcuts](settings-shortcuts.png) | The two global shortcuts appear first. All 17 controls and Restore Defaults fit without scrolling. |
 | [Pet](settings-pet.png) | The built-in calico rests above the panel. Keeping it on the desktop is optional. |
 
