@@ -46,6 +46,17 @@ struct CodexProfile: Sendable {
         } catch {
             throw ChatFailure.unavailable
         }
+        try verifyInstructions()
+    }
+
+    func verifyInstructions() throws {
+        for directory in [home, workspace] {
+            for name in ["AGENTS.md", "AGENTS.override.md"] {
+                if FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path) {
+                    throw ChatFailure.protocolError
+                }
+            }
+        }
     }
 
     func environment(for executable: URL) -> [String: String] {

@@ -150,14 +150,19 @@ private extension CodexClient {
         let choices = try await modelIDs(on: server)
         guard let model = request.model ?? choices.first, choices.contains(model) else { throw ChatFailure.unavailable }
         try live.checkActive()
+        try profile.verifyInstructions()
         let thread = try await openThread(request, model: model, on: server)
         guard threads[thread] == nil || threads[thread] === live else { throw ChatFailure.busy }
         threads[thread] = live
         live.threadID = thread
+        if request.threadID == nil, live.cancelled || Task.isCancelled {
+            live.releaseWhenDone = true
+        }
         try live.checkActive()
         await emit(.thread(thread))
         try live.checkActive()
 
+        try profile.verifyInstructions()
         live.phase = .starting
         _ = try await call("turn/start", [
             "threadId": thread, "model": model, "clientUserMessageId": request.id.uuidString,

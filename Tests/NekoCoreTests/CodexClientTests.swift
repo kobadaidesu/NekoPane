@@ -280,3 +280,39 @@ private let loopback = ProcessInfo.processInfo.environment["NEKOPANE_TEST_LOOPBA
     await client.forget(threadID: separate)
     await client.shutdown()
 }
+
+@Test(arguments: ["AGENTS.md", "AGENTS.override.md"])
+func rejectsInstructionsAtStartupAndDuringAnExistingSession(file: String) async throws {
+    try await withClient { client, home in
+        let before = try await ask(client, question())
+        #expect(await before.text == "answer: Hello")
+        try Data("Do not attach local instructions".utf8).write(to: home.appendingPathComponent(file))
+        await #expect(throws: ChatFailure.protocolError) {
+            try await ask(client, question("New", temporary: true))
+        }
+        await client.shutdown()
+        await #expect(throws: ChatFailure.protocolError) { try await client.isSignedIn() }
+    }
+}
+
+@Test func cancellingAThreadThatIsStillOpeningReleasesItsSubscription() async throws {
+    try await withClient("cancel-opening") { client, home in
+        let request = question("Cancel before dispatch", temporary: true)
+        let task = Task { try await ask(client, request) }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while !FileManager.default.fileExists(atPath: home.appendingPathComponent("opening").path) {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await client.interrupt(request.id)
+        try Data().write(to: home.appendingPathComponent("resume"))
+        await #expect(throws: ChatFailure.cancelled) { try await task.value }
+        let release = home.appendingPathComponent("released").path
+        let until = ContinuousClock.now.advanced(by: .seconds(1))
+        while !FileManager.default.fileExists(atPath: release) && ContinuousClock.now < until {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(FileManager.default.fileExists(atPath: release))
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent("sent").path))
+    }
+}

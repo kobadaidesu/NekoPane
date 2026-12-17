@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 home = Path(os.environ["CODEX_HOME"])
 mode = (home.parent / "mode").read_text()
@@ -106,15 +107,25 @@ for line in sys.stdin:
             if thread == "missing":
                 send(id=packet["id"], error={"code": -32000, "message": "Thread does not exist"})
                 continue
+        if mode == "cancel-opening":
+            (home / "opening").touch()
+            deadline = time.monotonic() + 5
+            while not (home / "resume").exists():
+                assert time.monotonic() < deadline
+                time.sleep(0.005)
         threads[thread] = params.get("ephemeral", False)
         reply({"thread": {"id": thread, "ephemeral": threads[thread], "environments": []},
                "approvalPolicy": "never", "sandbox": {"type": "readOnly", "networkAccess": mode == "unsafe"}})
     elif method == "thread/unsubscribe":
         del threads[params["threadId"]]
+        if mode == "cancel-opening" and not threads:
+            (home / "released").touch()
         reply({"status": "unsubscribed"})
     elif method == "turn/start":
         assert params["approvalPolicy"] == "never" and params["environments"] == []
         assert params["sandboxPolicy"] == {"type": "readOnly", "networkAccess": False}
+        if mode == "cancel-opening":
+            (home / "sent").touch()
         sequential += 1
         thread, turn = params["threadId"], "turn-" + str(sequential)
         assert thread in threads
