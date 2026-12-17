@@ -38,7 +38,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/IdleUsage" "$PANEL" --codex "$NEKOPANE_TEST_CODEX" \
             --runs 1 --settle 1 --seconds 1
-      - name: Sample the resident UI across 33 independent processes
+      - name: Sample 33 UI processes and the 11 matching idle Codex children
         run: |
           "$RUNNER_TEMP/IdleUsage" "$PANEL" --codex "$NEKOPANE_TEST_CODEX" \
             --runs 11 --settle 8 --seconds 20 > idle-usage.json
