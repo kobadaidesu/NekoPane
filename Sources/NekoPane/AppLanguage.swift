@@ -26,6 +26,10 @@ enum AppLanguage: Sendable {
         case .palette: "コマンドパレット"
         case .settings: "設定"
         case .stop: "生成を停止"
+        case .pageUp: "会話を 1 ページ上へ"
+        case .pageDown: "会話を 1 ページ下へ"
+        case .firstPage: "会話の先頭へ"
+        case .lastPage: "最新の回答へ"
         }
     }
 }

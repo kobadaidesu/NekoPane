@@ -73,6 +73,12 @@ struct NativeShortcutTests {
             defer { window.contentView = nil }
             let buttons = view.subviews.compactMap { $0 as? NSButton }
             let labels = view.subviews.compactMap { $0 as? NSTextField }
+            view.layoutSubtreeIfNeeded()
+            let frames = buttons.map(\.frame).sorted { $0.minY < $1.minY }
+            #expect(frames.count == Command.allCases.count + 1)
+            for (first, next) in zip(frames, frames.dropFirst()) {
+                #expect(first.height >= 18 && first.maxY <= next.minY)
+            }
             #expect(buttons.contains { $0.title == reset })
             #expect(labels.contains { $0.stringValue == title })
             let send = try #require(buttons.first { $0.title == "↩" })
