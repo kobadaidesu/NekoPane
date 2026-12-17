@@ -6,6 +6,8 @@ on:
       - 'Sources/**'
       - Package.swift
       - 'scripts/diagnostics.sh'
+      - 'scripts/test_vscode.py'
+      - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
 
@@ -43,6 +45,9 @@ jobs:
         run: |
           "$PANEL" --panel-performance dist/evidence/panel.json
           cat dist/evidence/panel.json
+      - name: Verify VS Code focus and selection across two invocations
+        if: success() || steps.demo.outcome == 'failure'
+        run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
       - uses: actions/upload-artifact@v7
         if: always()
         with:
