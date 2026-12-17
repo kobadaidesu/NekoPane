@@ -157,57 +157,26 @@ enum PanelPerformance {
         var start: UInt64 = 0
         private var marks: [(Phase, Double)] = []
 
-        enum Strategy: String { case display, preSize, preSizeCap }
+        enum Strategy: String { case display, coalesce, lineCap }
         let strategy: Strategy
-        private(set) var provenHeight: CGFloat = 0
         var usedLineCap = false
-        private var frames: [(target: NSRect, begin: Double, end: Double)] = []
-        private var resizeEnd: Double?
+        private var heightEnd: Double?
+        private var frameEnd: Double?
 
         init(_ strategy: Strategy) {
             self.strategy = strategy
             marks.reserveCapacity(Phase.allCases.count)
         }
 
-        func fillsPanel(_ answer: String, limit: CGFloat) -> Bool {
-            // Only a closing fence omits a row, and two closers cannot be adjacent.
-            // Count one point per guaranteed hard break, even for a blank paragraph.
-            var remaining = 2 * Int(ceil(limit))
-            for byte in answer.utf8 where byte == 10 {
-                remaining -= 1
-                if remaining == 0 {
-                    provenHeight = limit
-                    return true
-                }
-            }
-            return false
-        }
+        func beforeFrame() { heightEnd = PanelPerformance.ms(start) }
+        func afterFrame() { frameEnd = PanelPerformance.ms(start) }
 
-        func setFrame(_ target: NSRect, on panel: NSPanel) {
-            let before = PanelPerformance.ms(start)
-            panel.setFrame(target, display: true)
-            frames.append((target, before, PanelPerformance.ms(start)))
-        }
-
-        func afterResize() { resizeEnd = PanelPerformance.ms(start) }
-
-        func resizeDurations(presented: NSRect) throws -> [String: Double] {
-            func time(_ phase: Phase) -> Double? { marks.first(where: { $0.0 == phase })?.1 }
-            guard let resolved = time(.resolveAndPlace), let prepared = time(.prepareAnswer),
-                  let begin = time(.finishAndControls), let end = time(.resizeAndResponder),
-                  let resizeEnd, begin <= resizeEnd, resizeEnd <= end,
-                  frames.count == 1, let frame = frames.first, frame.target == presented,
-                  usedLineCap == (strategy == .preSizeCap) else { throw Failure("Unexpected hidden frame path") }
-            let early = strategy != .display
-            guard early == (provenHeight > 0),
-                  frame.begin >= (early ? resolved : begin), frame.end <= (early ? prepared : resizeEnd)
-            else { throw Failure("Frame set outside expected phase") }
-            let duration = frame.end - frame.begin
-            let late = early ? 0 : duration
-            return [
-                "earlyFrame": early ? duration : 0, "height": resizeEnd - begin - late,
-                "setFrame": late, "responder": end - resizeEnd,
-            ]
+        func resizeDurations() throws -> [String: Double] {
+            guard let begin = marks.first(where: { $0.0 == .finishAndControls })?.1,
+                  let end = marks.first(where: { $0.0 == .resizeAndResponder })?.1,
+                  let heightEnd, let frameEnd, begin <= heightEnd, heightEnd <= frameEnd, frameEnd <= end,
+                  usedLineCap == (strategy == .lineCap) else { throw Failure("Unexpected hidden frame path") }
+            return ["height": heightEnd - begin, "setFrame": frameEnd - heightEnd, "responder": end - frameEnd]
         }
 
         func end(_ phase: Phase, at elapsed: Double? = nil) {
@@ -318,11 +287,11 @@ enum PanelPerformance {
         var visible = [Double](), hidden = [Double]()
         var reopen: [(key: Double, flush: Double, phases: [String: Double], resize: [String: Double])] = []
         let view = controller.pane.transcript
-        // All six orders, with ABBA order for display and preSize.
+        // All six orders. Removing lineCap leaves display, coalesce, coalesce, display.
         let orders: [ReplayTrace.Strategy] = [
-            .display, .preSize, .preSizeCap, .preSizeCap, .preSize, .display,
-            .display, .preSizeCap, .preSize, .preSize, .preSizeCap, .display,
-            .preSizeCap, .display, .preSize, .preSize, .display, .preSizeCap,
+            .display, .coalesce, .lineCap, .lineCap, .coalesce, .display,
+            .display, .lineCap, .coalesce, .coalesce, .lineCap, .display,
+            .lineCap, .display, .coalesce, .coalesce, .display, .lineCap,
         ]
         var comparisons = [[String: Any]]()
         var expectedFrame: NSRect?
@@ -346,13 +315,9 @@ enum PanelPerformance {
                 let trace = ReplayTrace(comparing ? orders[(index - 20) % orders.count] : .display)
                 let sample = try await $replay.withValue(trace) { try await invoke(controller) }
                 guard controller.session === session else { throw Failure("Replay session changed") }
-                try verify(controller, fixture: fixture)
-                let frame = controller.panel.frame
                 let phases = try trace.durations()
-                let resize = try trace.resizeDurations(presented: frame)
+                let resize = try trace.resizeDurations()
                 if comparing {
-                    if let expectedFrame, expectedFrame != frame { throw Failure("Presented frame changed") }
-                    expectedFrame = frame
                     comparisons.append([
                         "strategy": trace.strategy.rawValue, "invokeToKeyEditorMs": sample.key,
                         "invokeToFlushMs": sample.flush, "phaseMs": phases, "resizeMs": resize,
@@ -368,7 +333,10 @@ enum PanelPerformance {
             try await Task.sleep(for: .milliseconds(180))
             flush(controller.panel)
             try verify(controller, fixture: fixture)
-            if comparing, controller.panel.frame != expectedFrame { throw Failure("Settled frame changed") }
+            if comparing {
+                if let expectedFrame, expectedFrame != controller.panel.frame { throw Failure("Replay frame changed") }
+                expectedFrame = controller.panel.frame
+            }
         }
         return [
             "visibleDeltasThroughFlushMs": summary(visible), "hiddenDeltasThroughCompletionMs": summary(hidden),
@@ -381,8 +349,7 @@ enum PanelPerformance {
                  "phaseMs": $0.phases, "resizeMs": $0.resize] as [String: Any]
             },
             "replayMethod": "Ordered wall intervals partition invoke through CA flush. "
-                + "Early sizing is in prepareAnswer. AppKit may lay out or draw during any call. "
-                + "Code and end marker checked after submission and again after settling.",
+                + "AppKit may lay out and draw inside earlier calls. Code and end marker checked after settling.",
         ]
     }
 

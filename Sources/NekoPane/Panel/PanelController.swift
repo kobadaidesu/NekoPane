@@ -271,19 +271,6 @@ final class PanelController: NSObject, NSWindowDelegate {
                 let answer = turn.answer
                 let tail = bytes == answer.utf8.count
                     ? answer : String(decoding: answer.utf8.suffix(bytes), as: UTF8.self)
-                #if NEKOPANE_DIAGNOSTICS
-                if let trace = PanelPerformance.replay, trace.strategy != .display, !visible, !panel.inLiveResize,
-                   let placement, manualHeight == nil, next.exchanges.count == 1, bytes == answer.utf8.count,
-                   pane.transcript.displayedText == turn.question.text + "\n",
-                   trace.fillsPanel(tail, limit: placement.heightLimit) {
-                    let target = placement.rect(height: placement.heightLimit)
-                    if target != panel.frame {
-                        positioning = true
-                        trace.setFrame(target, on: panel)
-                        positioning = false
-                    }
-                }
-                #endif
                 pane.transcript.append(tail)
             case .replace:
                 pane.transcript.replaceAnswer(turn.answer)
@@ -314,9 +301,6 @@ final class PanelController: NSObject, NSWindowDelegate {
         PanelPerformance.replay?.end(.finishAndControls)
         #endif
         resize()
-        #if NEKOPANE_DIAGNOSTICS
-        PanelPerformance.replay?.afterResize()
-        #endif
         if panel.firstResponder !== editor { panel.makeFirstResponder(editor) }
     }
 
@@ -511,7 +495,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         } else {
             #if NEKOPANE_DIAGNOSTICS
             if let trace = PanelPerformance.replay, !visible {
-                trace.setFrame(target, on: panel)
+                trace.beforeFrame()
+                panel.setFrame(target, display: trace.strategy != .coalesce)
+                trace.afterFrame()
                 return
             }
             #endif
