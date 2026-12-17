@@ -27,5 +27,18 @@ jobs:
           uname -m
           xcodebuild -version
           swift --version
+      - name: Locate a pinned native Codex executable
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex" --ignore-scripts --no-audit --no-fund @openai/codex@0.178.0
+          cli=$(find "$RUNNER_TEMP/codex/node_modules/@openai" -type f -name codex -print -quit)
+          test -x "$cli"
+          "$cli" --version
+          echo "NEKOPANE_TEST_CODEX=$cli" >> "$GITHUB_ENV"
+          dirname "$cli" >> "$GITHUB_PATH"
       - run: swift test
+      - name: Exercise Codex with a local provider
+        run: |
+          python3 scripts/probe_codex.py
+          python3 scripts/test_codex_behavior.py
+          python3 scripts/test_codex_client.py --codex "$NEKOPANE_TEST_CODEX"
       - run: swift build -c release
