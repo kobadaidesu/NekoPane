@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Run the Swift client against the installed CLI and a loopback-only model.
+
+The relay substitutes the fixture provider and mocks the account. The CLI
+owns all thread, turn, notification, cancellation, and persistence behavior.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlparse
+
+sys.dont_write_bytecode = True
+
+from probe_codex import DELTAS, FOLLOW_UP, QUESTION, check, fixture
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def relay(executable):
+    args = [executable, *sys.argv[1:], "-c", 'model_provider="fixture"']
+    env = dict(os.environ, PATH=str(Path(executable).parent) + ":" + os.environ["PATH"])
+    verified = False
+    with subprocess.Popen(args, env=env, stdin=sys.stdin, stdout=subprocess.PIPE) as server:
+        for raw in server.stdout:
+            packet = json.loads(raw)
+            result = packet.get("result", {})
+            if "config" in result:
+                config = result["config"]
+                check(config["model_provider"] == "fixture", "The CLI did not select the test provider")
+                endpoint = urlparse(config["model_providers"]["fixture"]["base_url"])
+                check(endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1", "Expected loopback")
+                verified = True
+                config["model_provider"] = "openai"
+            elif "account" in result:
+                check(verified and result["account"] is None and not result["requiresOpenaiAuth"],
+                      "Expected an isolated local account")
+                result["account"] = {"type": "chatgpt"}
+            print(json.dumps(packet), flush=True)
+        check(server.wait() == 0, "App server did not exit cleanly")
+
+
+def verify(requests, home, marker):
+    check(len(requests) == 3, "Expected saved, resumed, and temporary turns")
+    for request in requests:
+        check(request["stream"] and not request["store"], "Unexpected storage or response mode")
+        check(not request.get("tools") and not any(m.get("tools") for m in request["input"]), "Exposed tools")
+        check(str(home) not in json.dumps(request["input"]), "Exposed the local home")
+
+    def messages(request):
+        return [(m["role"], m["content"][0]["text"]) for m in request["input"]
+                if m.get("role") in ("user", "assistant")]
+
+    check(messages(requests[0]) == [("user", QUESTION)], "Unexpected context in the first turn")
+    check(messages(requests[1]) == [("user", QUESTION), ("assistant", "".join(DELTAS)), ("user", FOLLOW_UP)],
+          "Lost or duplicated context after restart")
+    check(messages(requests[2]) == [("user", marker)], "Temporary chat leaked saved context")
+    for path in home.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            check(marker.encode() not in path.read_bytes(), f"Temporary text persisted in {path.name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--codex", default="codex", help="Path to the Codex CLI")
+    parser.add_argument("--configuration", choices=["debug", "release"], default="debug")
+    args = parser.parse_args()
+    executable = shutil.which(args.codex)
+    check(executable, "Codex CLI not found")
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        home = root / "App Support"
+        home.mkdir(mode=0o700)
+        marker = "NekoPane temporary fixture 51c5a"
+        script = root / "codex-fixture"
+        script.write_text(f"""#!/usr/bin/env python3
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, {str(ROOT / 'scripts')!r})
+from test_codex_client import relay
+relay({str(Path(executable).absolute())!r})
+""")
+        script.chmod(0o700)
+        (root / "questions.json").write_text(json.dumps([QUESTION, FOLLOW_UP, marker, "".join(DELTAS), DELTAS[0]]))
+        with fixture(home) as requests:
+            # Use the CLI's bundled models so only the Swift profile disallows tools.
+            profile = home / "config.toml"
+            lines = profile.read_text().splitlines()
+            profile.write_text("\n".join(line for line in lines if not line.startswith(("model =", "model_catalog_json ="))))
+            subprocess.run(["swift", "test", "-c", args.configuration, "--filter", "installedCodexStreamsWithLocalProvider"],
+                           check=True, cwd=ROOT, env=dict(os.environ, NEKOPANE_TEST_LOOPBACK=str(root)))
+            verify(requests, home, marker)
+    print("Verified the streamed answer, process restart, follow-up, interrupt, and temporary chat.")
+
+
+if __name__ == "__main__":
+    main()

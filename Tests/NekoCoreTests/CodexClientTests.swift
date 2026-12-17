@@ -247,3 +247,36 @@ func timeoutsCoverBothRPCAndStreaming(mode: String) async throws {
         #expect(await next.text == "answer: after")
     }
 }
+
+private let loopback = ProcessInfo.processInfo.environment["NEKOPANE_TEST_LOOPBACK"]
+
+@Test(.enabled(if: loopback != nil)) func installedCodexStreamsWithLocalProvider() async throws {
+    let root = URL(fileURLWithPath: try #require(loopback))
+    let data = try Data(contentsOf: root.appendingPathComponent("questions.json"))
+    let values = try JSONDecoder().decode([String].self, from: data)
+    try #require(values.count == 5)
+    let client = CodexClient(executable: root.appendingPathComponent("codex-fixture"),
+                             home: root.appendingPathComponent("App Support"))
+    let first = try await ask(client, question(values[0]))
+    #expect(await first.text == values[3])
+    let thread = try #require(await first.thread)
+    await client.shutdown()
+
+    let request = question(values[1], thread: thread)
+    let resume = Transcript()
+    await #expect(throws: ChatFailure.cancelled) {
+        try await client.send(request) { event in
+            await resume.append(event)
+            if case .delta = event { await client.interrupt(request.id) }
+        }
+    }
+    #expect(await resume.thread == thread)
+    #expect(await resume.text == values[4])
+
+    let temporary = try await ask(client, question(values[2], temporary: true))
+    #expect(await temporary.text == values[3])
+    let separate = try #require(await temporary.thread)
+    #expect(separate != thread)
+    await client.forget(threadID: separate)
+    await client.shutdown()
+}
