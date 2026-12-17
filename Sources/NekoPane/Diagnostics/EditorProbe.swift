@@ -5,6 +5,9 @@ import NekoCore
 
 @MainActor
 enum EditorProbe {
+    private static let otherDraft = "Unsent context draft"
+    private static let otherAttachment = "Synthetic attachment"
+
     private struct Failure: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }
@@ -50,16 +53,26 @@ enum EditorProbe {
         guard let other = controller.session, other.id != original.id, other.context == .saved(.app(id)),
               other.threadID == nil, other.exchanges.isEmpty, controller.pane.transcript.displayedText.isEmpty,
               other.draft.isEmpty, editor.string.isEmpty, other.selection == nil, controller.pane.removeAttachment.isHidden,
-              editor.undoManager?.canUndo != true else { throw Failure("The other app inherited editor content") }
+              let undo = editor.undoManager, !undo.canUndo, !undo.canRedo else {
+            throw Failure("The other app inherited editor content")
+        }
 
-        other.selection = "Synthetic attachment"
+        other.selection = otherAttachment
         controller.show(other)
-        let draft = "Unsent context draft"
-        editor.insertText(draft, replacementRange: editor.selectedRange())
+        editor.insertText(otherDraft, replacementRange: editor.selectedRange())
         editor.breakUndoCoalescing()
         try await wait("Could not stage an undoable draft and attachment") {
-            other.draft == draft && editor.string == draft && editor.undoManager?.canUndo == true
+            other.draft == otherDraft && editor.string == otherDraft && undo.canUndo && undo.groupingLevel == 0
                 && !controller.pane.removeAttachment.isHidden
+        }
+        editor.insertText("!", replacementRange: editor.selectedRange())
+        editor.breakUndoCoalescing()
+        try await wait("Second draft edit did not finish") {
+            editor.string == otherDraft + "!" && undo.groupingLevel == 0
+        }
+        undo.undo()
+        try await wait("The draft needs both Undo and Redo before switching") {
+            other.draft == otherDraft && editor.string == otherDraft && undo.canUndo && undo.canRedo
         }
         controller.hide()
         try await wait("Hiding did not restore the context window") { !controller.visible && frontmost() }
@@ -218,8 +231,8 @@ enum EditorProbe {
                 "differentAppContext": other.context != reopened.context && reopened.context == .saved(.app(bundle)),
                 "noOtherTurns": other.exchanges.isEmpty && other.threadID == nil && !other.busy,
                 "originalRestored": reopened.threadID == thread && reopened.exchanges == exchanges,
-                "draftIsolated": !other.draft.isEmpty && reopened.draft.isEmpty && editor.string.isEmpty,
-                "attachmentIsolated": other.selection != nil && reopened.selection == nil
+                "draftIsolated": other.draft == otherDraft && reopened.draft.isEmpty && editor.string.isEmpty,
+                "attachmentIsolated": other.selection == otherAttachment && reopened.selection == nil
                     && controller.pane.removeAttachment.isHidden,
                 "undoCleared": editor.undoManager?.canUndo == false && editor.undoManager?.canRedo == false
             ]
