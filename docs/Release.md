@@ -23,7 +23,11 @@ shasum -a 256 -c NekoPane-*.sha256
 
 The script builds the app and creates a DMG, a ZIP, and a SHA-256 manifest for the version in [Info.plist](../Resources/Info.plist). It verifies the extracted ZIP and mounts the DMG read-only to check the app signature, executable, and Applications link.
 
-The [Distribution workflow](../.github/workflows/distribution.yml) also launches the app on a fresh Mac runner. It checks the menu bar activation policy, requests a clean quit, and checks the empty SQLite database. Download `NekoPane-universal-adhoc` from the workflow run within 14 days. GitHub requires sign-in to download artifacts.
+The [Distribution workflow](../.github/workflows/distribution.yml) launches the app on Apple silicon, checks the menu bar activation policy, requests a clean quit and checks the empty SQLite database. It transfers the exact ZIP to an Intel Mac running macOS 15, checks the hashes and signature, and runs that slice. Where the desktop permits keyboard events, both hosts must show the panel on Option-Space and hide it on Escape. Look for an explicit skip in the job log if event posting is unavailable.
+
+[Both launches passed](https://github.com/kobadaidesu/NekoPane/actions/runs/50041000600) with event posting available. A separate diagnostic build on macOS 15.8.3 used Xcode 26.3 and Swift 6.2.4 to capture the fallback panel. macOS 14 is a deployment target and still needs a launch test.
+
+Download `NekoPane-universal-adhoc` from a workflow run within 14 days. GitHub requires sign-in to download artifacts.
 
 Gatekeeper can block downloaded ad hoc builds. For local development, build from a trusted checkout. A checksum verifies file integrity. It cannot identify the publisher.
 
