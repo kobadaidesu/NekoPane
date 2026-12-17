@@ -55,6 +55,18 @@ Every [UI sample](measurements/wakeups.tsv) used less than 0.5% of one core. The
 
 The CLI was a real, isolated, signed-out Codex 0.178.0 process that had read account status and the model catalog. The combined test used a separate scripted provider to generate the long answer. An authenticated turn and active model work can have different costs.
 
+In [a second steady-state study](https://github.com/kobadaidesu/NekoPane/actions/runs/50054950417) the sampler read both processes, starting eight seconds after readiness and measuring about 20 seconds. Each row shows p50 / p95 across the same 11 runs with the 100,000-character answer hidden. The combined row uses the sum **within each run**. The largest gap between reading the UI and the child was 0.189 ms.
+
+| Process | CPU (% of one core) | Footprint at interval end (MB) |
+| --- | ---: | ---: |
+| NekoPane | 0.174 / 0.226 | 30.97 / 32.54 |
+| Codex | 0.168 / 0.258 | 20.86 / 21.04 |
+| Both | **0.340 / 0.470** | **51.93 / 53.38** |
+
+All 11 combined samples stayed below 0.5% CPU. The same [33-launch dataset](measurements/steady-pair.tsv) included two groups with no child. With just the menu, CPU was 0.095 / 0.198% and footprint was 10.59 / 10.60 MB. After hiding the answer, CPU was 0.199 / 0.284% and footprint was 31.25 / 32.74 MB. No process yielded a usable energy delta.
+
+For comparison, the following process snapshots include the first ten seconds after readiness. They measure resident mappings (RSS) and use the coarser CPU counters described above.
+
 | Trial, 11 each | Codex RSS (MB) | Codex CPU (%) | Tree RSS (MB) | Tree CPU (%) |
 | --- | ---: | ---: | ---: | ---: |
 | Menu with Codex | 64.49 / 64.95 | 0.099 / 0.198 | 131.91 / 132.42 | 0.879 / 0.990 |
