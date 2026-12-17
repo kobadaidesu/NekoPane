@@ -156,13 +156,11 @@ enum PanelPerformance {
 
         var start: UInt64 = 0
         private var marks: [(Phase, Double)] = []
-        private(set) var referenceTokens: Bool?
 
         init() { marks.reserveCapacity(Phase.allCases.count) }
 
         func end(_ phase: Phase, at elapsed: Double? = nil) {
             marks.append((phase, elapsed ?? PanelPerformance.ms(start)))
-            if phase == .parse { referenceTokens = MarkdownStream.referenceTokens }
         }
 
         func durations() throws -> [String: Double] {
@@ -266,13 +264,11 @@ enum PanelPerformance {
         var visible = [Double](), hidden = [Double]()
         var reopen: [(key: Double, flush: Double, phases: [String: Double])] = []
         let view = controller.pane.transcript
-        var comparisons = [[String: Any]]()
-        for index in 0..<68 {
-            let comparing = index >= 20
+        for index in 0..<20 {
             controller.perform(.newChat)
             guard let session = controller.session,
                   let job = session.send(Question("Fixture"), via: fixture) else { throw Failure("Send failed") }
-            let inBackground = comparing || index.isMultiple(of: 2)
+            let inBackground = index.isMultiple(of: 2)
             if inBackground { controller.hide(restore: false) }
             let initial = view.displayedText
             let start = now()
@@ -284,24 +280,11 @@ enum PanelPerformance {
             }
             if inBackground {
                 guard !controller.visible, view.displayedText == initial else { throw Failure("Hidden UI changed") }
-                let reference = comparing && (index % 4 == 0 || index % 4 == 3)
+                hidden.append(elapsed)
                 let trace = ReplayTrace()
-                let sample = try await MarkdownStream.$referenceTokens.withValue(reference) {
-                    try await $replay.withValue(trace) { try await invoke(controller) }
-                }
-                guard controller.session === session, trace.referenceTokens == reference else {
-                    throw Failure("Replay session or token strategy changed")
-                }
-                let phases = try trace.durations()
-                if comparing {
-                    comparisons.append([
-                        "reference": reference, "invokeToKeyEditorMs": sample.key,
-                        "invokeToFlushMs": sample.flush, "phaseMs": phases,
-                    ])
-                } else {
-                    hidden.append(elapsed)
-                    reopen.append((sample.key, sample.flush, phases))
-                }
+                let sample = try await $replay.withValue(trace) { try await invoke(controller) }
+                guard controller.session === session else { throw Failure("Replay session changed") }
+                reopen.append((sample.key, sample.flush, try trace.durations()))
             } else {
                 visible.append(elapsed)
             }
@@ -315,7 +298,6 @@ enum PanelPerformance {
             "replayInvokeToKeyEditorMs": summary(reopen.map(\.key)),
             "replayInvokeToFlushMs": summary(reopen.map(\.flush)), "unchangedWhileHidden": true,
             "replayPhaseOrder": ReplayTrace.Phase.allCases.map(\.rawValue),
-            "tokenComparison": comparisons,
             "replaySamples": reopen.map {
                 ["invokeToKeyEditorMs": $0.key, "invokeToFlushMs": $0.flush, "phaseMs": $0.phases] as [String: Any]
             },

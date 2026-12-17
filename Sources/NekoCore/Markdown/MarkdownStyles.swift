@@ -112,12 +112,7 @@ enum MarkdownStyles {
 
     static func code(_ text: String, language: String) -> [MarkdownSpan] {
         let hash = hashComments.contains(language.lowercased())
-        #if NEKOPANE_DIAGNOSTICS
-        let automatic = !MarkdownStream.referenceTokens
-        #else
-        let automatic = true
-        #endif
-        if automatic, let spans = simpleCode(text, comment: hash ? "#" : "//") { return spans }
+        if let spans = simpleCode(text, comment: hash ? "#" : "//") { return spans }
         let pattern = hash ? hashTokens : slashTokens
         let source = text as NSString
         return pattern.matches(in: text, range: NSRange(location: 0, length: source.length)).compactMap { match in

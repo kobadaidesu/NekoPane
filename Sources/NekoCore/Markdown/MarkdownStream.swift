@@ -35,9 +35,6 @@ public enum MarkdownChange: Sendable {
 }
 
 public struct MarkdownStream: Sendable {
-    #if NEKOPANE_DIAGNOSTICS
-    @TaskLocal public static var referenceTokens = false
-    #endif
     private var fence: Fence?
     private var pending = ""
     private var afterCR = false
