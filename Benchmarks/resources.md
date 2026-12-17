@@ -30,3 +30,18 @@ The JSON contains raw samples and summaries per mode. Each metric includes the s
 - `windowserver_*` reflects the shared desktop when the same WindowServer process is observable at both boundaries. Keep this context separate from the app's totals. Display refresh, other windows and background work all affect it.
 
 The script rejects an unexpected server count, changed descendant sets, missing readiness, incomplete streams and nonzero exit codes. Processes that start and finish entirely between snapshots are outside the measurement. Use Instruments to investigate short-lived jobs, energy use or growth during a longer session.
+
+## Measure the UI with native counters
+
+To estimate lower CPU rates, compile the [Darwin sampler](IdleUsage.swift) on a Mac with Xcode 26. Quit the regular app first. Use a disposable desktop to avoid shortcut conflicts. Set `NEKOPANE_TEST_CODEX` to the native executable as above.
+
+```sh
+mkdir -p .build
+swiftc -O -swift-version 6 Benchmarks/IdleUsage.swift -o .build/IdleUsage
+.build/IdleUsage "$(scripts/diagnostics.sh)" --codex "$NEKOPANE_TEST_CODEX" \
+    --runs 11 --settle 8 --seconds 20 > .build/idle-usage.json
+```
+
+The [workflow](../.github/workflows/idle.yml) checks each mode once before the longer run. The sampler rotates the order of the menu, hidden answer and combined modes. Omit `--codex` for just the first two. Each trial verifies the UI process start time and child identity at both snapshots. CPU combines user and system time over the actual interval. Footprint records readiness, interval start and interval end.
+
+The sample measures the UI process alone even when the CLI is running. The platform-idle wake count overlaps the interrupt wake count. A missing `energy_nj` or a null summary means the sampler could not obtain a usable change in task energy. These counters cannot establish a Mac’s total power use. [Results and limitations](../docs/Benchmarks.md) include the separate process-tree study.

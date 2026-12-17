@@ -39,6 +39,18 @@ Keeping the transcript, draft selection and pet pose avoids reconstructing an un
 
 **Idle targets.** Darwin’s `phys_footprint` at readiness stayed under 50 MB. RSS at the second process snapshot exceeded 50 MB even with no panel. It counts resident mappings, including shared pages. The 0.5% CPU goal held in the 60-second bare-menu trials. The median exceeded 0.5% in the earlier ten-second intervals with either policy. Four of 11 deferred trials and three of 11 preloaded trials met the goal. Process CPU counters advance in 10 ms increments, approximately 0.1 percentage points per ten seconds. The longer settle and sample both change, so these runs cannot isolate a specific startup task. WindowServer CPU in the combined trials measured 0.000 / 0.859% for the whole desktop. These counters do not measure energy use.
 
+### Steady UI after a conversation
+
+The [native sampler](../Benchmarks/IdleUsage.swift) read the UI process’s Darwin counters twice, after eight seconds at rest and again about 20 seconds later. [The 33 fresh launches](https://github.com/kobadaidesu/NekoPane/actions/runs/50046539385) rotated the order of three modes across 11 rounds. These counters resolve smaller CPU changes than the process snapshots above. Each cell gives p50 / p95. Footprint is measured at the end of the interval.
+
+| Mode | UI CPU (% of one core) | UI footprint (MB) | Interrupt wakes/s | Platform-idle wakes/s |
+| --- | ---: | ---: | ---: | ---: |
+| Menu and shortcuts | 0.096 / 0.157 | 10.57 / 10.62 | 5.34 / 8.79 | 2.89 / 5.63 |
+| Answer hidden after 100,000 characters | 0.133 / 0.215 | 30.97 / 31.95 | 5.76 / 7.69 | 4.76 / 6.07 |
+| Same answer with idle Codex running | 0.155 / 0.202 | 31.20 / 31.62 | 4.84 / 8.04 | 3.79 / 5.94 |
+
+Every [UI sample](measurements/wakeups.tsv) used less than 0.5% of one core. The third row excludes the server’s own work. Platform-idle wakes are a subset of interrupt wakes. Never add the two rates. Neither measures all sources of system activity. None of the samples provided a usable task energy delta. Measure power on a physical Mac before drawing conclusions about battery impact.
+
 ### Total cost with Codex
 
 The CLI was a real, isolated, signed-out Codex 0.178.0 process that had read account status and the model catalog. The combined test used a separate scripted provider to generate the long answer. An authenticated turn and active model work can have different costs.
