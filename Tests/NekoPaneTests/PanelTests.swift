@@ -26,6 +26,7 @@ private actor ScriptedAnswer: AnswerProvider {
     }
 
     func finish() { held?.resume(); held = nil }
+    func fail() { held?.resume(throwing: ChatFailure.network); held = nil }
     func interrupt(_ id: UUID) async { held?.resume(throwing: ChatFailure.cancelled); held = nil }
     func forget(threadID: String) async {}
 }
@@ -122,6 +123,71 @@ struct PanelTests {
         #expect(editor.string.isEmpty)
         #expect(editor.undoManager?.canUndo != true)
         #expect(session.draft.contains("defer"))
+    }
+
+    @Test func retryRestoresASelectionForReviewAndOnlySendCanSubmitIt() async throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let question = Question("翻訳して", selection: "  This is the first line.\n次の行 🐈\n")
+        let store = try HistoryStore(url: file)
+        try await store.save(Exchange(question: question, outcome: .failed),
+                             in: UUID(), scope: .global, threadID: nil)
+        let library = ChatLibrary(store: try HistoryStore(url: file))
+        let restored = await library.open(.saved(.global))
+        let session = try #require(restored)
+        let provider = ScriptedAnswer()
+        let controller = PanelController(library: library, provider: provider,
+                                         shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        let screen = try #require(NSScreen.main)
+        controller.open(session, screen: screen)
+        defer { controller.hide() }
+        let panel = controller.panel
+        let view = controller.pane
+        let editor = view.composer.editor
+        view.retry.performClick(nil)
+        try #require(!session.busy && session.exchanges.count == 1)
+        #expect(await provider.questions.isEmpty)
+        #expect(editor.string == question.text)
+        #expect(session.draft == question.text && session.selection == question.selection)
+        let previews = view.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTextView }
+        let preview = try #require(previews.first)
+        #expect(preview.string == question.selection && !preview.isHiddenOrHasHiddenAncestor)
+        #expect(!preview.isEditable && panel.firstResponder === editor)
+        try key(36, "\r", panel)
+        try #require(session.busy)
+        await provider.waitForFirst()
+        await provider.fail()
+        while session.busy { await Task.yield() }
+        #expect(await provider.questions == [question.message])
+        try #require(!view.noticeAction.isHidden)
+        view.noticeAction.performClick(nil)
+        try #require(!session.busy && session.exchanges.count == 2)
+        #expect(editor.string == question.text && preview.string == question.selection)
+        try key(40, "k", panel, flags: .command)
+        let search = try #require(view.palette.search.currentEditor() as? NSTextView)
+        search.insertText(localized("Remove selection", "選択範囲を削除"), replacementRange: search.selectedRange())
+        try key(36, "\r", panel)
+        try #require(!view.showingPalette && session.selection == nil)
+        #expect(preview.string.isEmpty && preview.isHiddenOrHasHiddenAncestor)
+        #expect(panel.firstResponder === editor && editor.string == question.text)
+        try key(36, "\r", panel)
+        while session.busy { await Task.yield() }
+        view.retry.performClick(nil)
+        while session.busy { await Task.yield() }
+        #expect(await provider.questions == [question.message, question.text, question.text])
+        editor.setMarkedText("へんかん", selectedRange: NSRange(location: 0, length: 4),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        try #require(editor.hasMarkedText())
+        view.retry.invoke?()
+        #expect(editor.hasMarkedText() && editor.string == "へんかん")
+        editor.unmarkText()
+        #expect(session.exchanges.count == 4)
     }
 
     @Test func compositionStaysInTheDraftWhenThePanelRefreshes() throws {
