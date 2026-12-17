@@ -60,7 +60,9 @@ enum DiagnosticRun {
         stopSource = stop
         stop.resume()
 
-        if arguments[0] != "--measure-leaks" { app.shortcuts.registerGlobal { _ in } }
+        if arguments[0] != "--measure-leaks" {
+            app.shortcuts.registerGlobal { [weak app] command in app?.controller.perform(command) }
+        }
         var characters = 0
         var firstFrame: Double?
         switch arguments[0] {
@@ -86,22 +88,16 @@ enum DiagnosticRun {
             characters = try await PanelPerformance.renderAndHide(app.controller)
         case "--measure-leaks":
             guard arguments.count == 3 else { throw Failure("Missing control") }
-            let mode = arguments[2]
-            let plain = mode == "textKit" || mode == "legacy" ? PanelPerformance.TextControl(modern: mode == "textKit") : nil
-            PanelPerformance.TextControl.active = plain
-            if mode == "noBackdrop" { ScrollProfile.active = ScrollProfile(.noBackdrop) }
-            if mode == "noFollow" { app.controller.pane.transcript.skipFollowing = true }
-            func trial() async throws -> Int {
-                if let plain { return try await plain.run() }
-                let checkEnd = mode != "noFollow" && mode != "noVerify"
-                return try await PanelPerformance.renderAndHide(app.controller, checkEnd: checkEnd)
-            }
-            characters = try await trial()
+            app.controller.pane.transcript.variant = arguments[2]
+            characters = try await PanelPerformance.renderAndHide(app.controller)
             try writeMarker(marker.appendingPathExtension("warm"), characters: characters)
             let next = await Task.detached { FileHandle.standardInput.readData(ofLength: 1) }.value
             guard next == Data([1]) else { throw Failure("Missing allocation baseline") }
             for _ in 0..<10 {
-                characters += try await trial()
+                weak var previous = app.controller.session
+                guard previous != nil else { throw Failure("Missing previous session") }
+                characters += try await PanelPerformance.renderAndHide(app.controller)
+                guard previous == nil else { throw Failure("Discarded session is still alive") }
             }
         default: throw Failure("Unknown measurement")
         }

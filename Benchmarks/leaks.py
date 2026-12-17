@@ -125,15 +125,20 @@ def main():
         parser.error("Requires macOS with /usr/bin/leaks")
     try:
         report = {}
-        for variant in ["panel", "noBackdrop", "noVerify", "noFollow", "textKit", "legacy"]:
-            report[variant] = trial(args.app.resolve(strict=True), variant)
+        for variant in ["clip", "clipLayout", "end", "last", "layoutRange", "ensure"]:
+            try:
+                report[variant] = trial(args.app.resolve(strict=True), variant)
+            except InvalidScan as problem:
+                report[variant] = {"failure": str(problem)}
             print(json.dumps({variant: report[variant]}), file=sys.stderr, flush=True)
     except InvalidScan as error:
         parser.error(str(error))
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
         parser.error("Check the diagnostic executable, readiness markers and tool access")
     print(json.dumps(report, indent=2))
-    return int(report["panel"]["new_since_first"]["leaks"] > 0)
+    if any("failure" in value for value in report.values()):
+        return 2
+    return int(any(value["new_since_first"]["leaks"] for value in report.values()))
 
 
 if __name__ == "__main__":

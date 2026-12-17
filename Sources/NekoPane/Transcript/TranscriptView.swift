@@ -136,7 +136,7 @@ final class TranscriptView: NSView, NSTextViewDelegate {
     }
 
     #if NEKOPANE_DIAGNOSTICS
-    var skipFollowing = false
+    var variant = "range"
     #endif
 
     override func layout() {
@@ -146,7 +146,27 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         needsDisplay = true
         guard follow, bounds.height > 0, let count = text.textStorage?.length, count > 0 else { return }
         #if NEKOPANE_DIAGNOSTICS
-        if skipFollowing { return }
+        switch variant {
+        case "clip", "clipLayout":
+            if variant == "clipLayout" { text.layoutSubtreeIfNeeded() }
+            let y = max(0, text.bounds.maxY - scroll.contentSize.height)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            return
+        case "end":
+            text.scrollToEndOfDocument(nil)
+            return
+        case "last":
+            let last = (text.string as NSString).rangeOfComposedCharacterSequence(at: count - 1)
+            text.scrollRangeToVisible(last)
+            return
+        case "layoutRange":
+            text.layoutSubtreeIfNeeded()
+        case "ensure":
+            if let manager = text.textLayoutManager { manager.ensureLayout(for: manager.documentRange) }
+        default:
+            break
+        }
         #endif
         text.scrollRangeToVisible(NSRange(location: count, length: 0))
     }
