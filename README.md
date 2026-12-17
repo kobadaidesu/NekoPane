@@ -66,6 +66,6 @@ Saved chats, including attachments, live in a **plain-text SQLite database** und
 
 ## Work on NekoPane
 
-[Contribute](CONTRIBUTING.md) · [Architecture](docs/Architecture.md) · [Performance](docs/Benchmarks.md) · [Protocol experiments](docs/codex-probe.md) · [Research](docs/Research.md) · [Decisions](docs/decisions.tsv) · [MIT license](LICENSE)
+[Contribute](CONTRIBUTING.md) · [Architecture](docs/Architecture.md) · [Validation](docs/Validation.md) · [Performance](docs/Benchmarks.md) · [Protocol experiments](docs/codex-probe.md) · [Research](docs/Research.md) · [Decisions](docs/decisions.tsv) · [MIT license](LICENSE)
 
 NekoPane is an independent open-source project. OpenAI does not publish or endorse it.
