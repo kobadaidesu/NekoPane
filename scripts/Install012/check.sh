@@ -11,7 +11,7 @@ mkdir -p "$HOME/Applications"
 ditto -x -k dist/NekoPane-Update-0.1.2.zip dist/check
 updater="dist/check/NekoPane Update 0.1.2.app"
 codesign --verify --deep --strict "$updater"
-lipo -verify_arch arm64 x86_64 "$updater/Contents/MacOS/Update"
+lipo "$updater/Contents/MacOS/Update" -verify_arch arm64 x86_64
 ditto -x -k dist/old/NekoPane-0.1.1.zip "$HOME/Applications"
 open "$app"
 for i in {1..100}; do
