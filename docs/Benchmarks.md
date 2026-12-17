@@ -136,7 +136,26 @@ The native fixture includes a fenced Swift example, Japanese text and emoji. The
 | Append one chunk to the transcript | 391 | 0.61 / 1.53 |
 | Append, resize, lay out and force submission after each chunk | 391 | 16.97 / 31.20 |
 
-The last two rows are a stress test that bypasses normal batching. The first three include the session. Hidden work avoids layout, leaving parsing, styling and layout of the unseen answer for reopening. Never add component medians together to predict end-to-end latency. A useful next trace separates TextKit’s first viewport, scrolling to the end and window submission on the same invocation.
+The last two rows are a stress test that bypasses normal batching. The first three include the session. Hidden work avoids layout, leaving parsing, styling and layout of the unseen answer for reopening. Never add component medians together to predict end-to-end latency.
+
+### Where a fully unseen reply spends its time
+
+A [diagnostic run](https://github.com/kobadaidesu/NekoPane/actions/runs/50064251120) timed twelve consecutive intervals in each of ten reopens. The [individual samples](measurements/reopen.tsv) sum to the key-editor time after the first nine intervals and to the submission time after all twelve. Each sample uses the original question and the full unread answer. The probe checked the last line and copyable code after the 180 ms settling interval.
+
+| Wall time during reopening | p50 / p95 (ms) |
+| --- | ---: |
+| Parse Markdown and find syntax spans | 17.58 / 21.86 |
+| Style and prepare the storage edit | 4.78 / 5.55 |
+| Replace characters in live text storage | 2.32 / 3.07 |
+| Resize and set the responder | 14.76 / 22.93 |
+| Bring the panel forward | 3.96 / 4.57 |
+| From that call returning to observing the key editor | 8.98 / 173.37 |
+| Entire invocation through key-editor readiness | **52.25 / 232.07** |
+| Entire invocation through submission | **54.74 / 232.19** |
+
+Parsing was the longest interval in nine trials. Parsing, styling and transfer together took a median of 24.51 ms, or 45.2% of time to submission when computing the share within each trial. The first trial took 232.19 ms, including 173.37 ms between ordering the panel front and observing the key editor. That interval includes callbacks and scheduling. These wall clocks cannot assign all of it to keyboard focus. AppKit can also lay out and draw inside earlier calls.
+
+To repeat, run `"$(scripts/diagnostics.sh)" --panel-performance /tmp/nekopane-panel.json` on a disposable Mac desktop with a fresh output path. Read `reply.replayPhaseOrder` and `reply.replaySamples`. The normal build excludes these marks.
 
 ### Reopening while a reply finishes
 
