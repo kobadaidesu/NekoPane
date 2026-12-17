@@ -139,23 +139,21 @@ enum TranscriptStyle {
     private static func applySpans(_ line: MarkdownLine, to output: NSMutableAttributedString, at start: Int) {
         for span in line.spans {
             let range = NSRange(location: start + span.range.location, length: span.range.length)
-            output.addAttributes(attributes(for: span.style), range: range)
-        }
-    }
-
-    private static func attributes(for style: MarkdownSpan.Style) -> Attributes {
-        switch style {
-        case .strong: return [.font: strongFont]
-        case .emphasis: return [.font: emphasisFont]
-        case .monospace:
-            return [.font: codeFont, .backgroundColor: NSColor.labelColor.withAlphaComponent(0.07)]
-        case .strike: return [.strikethroughStyle: NSUnderlineStyle.single.rawValue]
-        case .link(let link): return [.link: link]
-        case .keyword: return [.foregroundColor: keyword]
-        case .number: return [.foregroundColor: number]
-        case .string: return [.foregroundColor: literal]
-        case .comment: return [.foregroundColor: comment]
-        case .function: return [.foregroundColor: function]
+            switch span.style {
+            case .strong: output.addAttribute(.font, value: strongFont, range: range)
+            case .emphasis: output.addAttribute(.font, value: emphasisFont, range: range)
+            case .monospace:
+                output.addAttributes(
+                    [.font: codeFont, .backgroundColor: NSColor.labelColor.withAlphaComponent(0.07)], range: range)
+            case .strike:
+                output.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+            case .link(let link): output.addAttribute(.link, value: link, range: range)
+            case .keyword: output.addAttribute(.foregroundColor, value: keyword, range: range)
+            case .number: output.addAttribute(.foregroundColor, value: number, range: range)
+            case .string: output.addAttribute(.foregroundColor, value: literal, range: range)
+            case .comment: output.addAttribute(.foregroundColor, value: comment, range: range)
+            case .function: output.addAttribute(.foregroundColor, value: function, range: range)
+            }
         }
     }
 }
