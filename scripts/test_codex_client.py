@@ -50,11 +50,17 @@ def verify(requests, home, marker):
     for request in requests:
         check(request["stream"] and not request["store"], "Unexpected storage or response mode")
         check(not request.get("tools") and not any(m.get("tools") for m in request["input"]), "Exposed tools")
-        check(str(home) not in json.dumps(request["input"]), "Exposed the local home")
+        payload = json.dumps(request, ensure_ascii=False)
+        check(str(home) not in payload, "Exposed the local home")
+        check(not any(name in payload for name in ("org.example.Editor", "org.example.Browser")),
+              "Exposed an application identifier")
+
+    for file in home.parent.glob("history.sqlite*"):
+        check(marker.encode() not in file.read_bytes(), "Temporary content reached SQLite")
 
     def messages(request):
-        return [(m["role"], m["content"][0]["text"]) for m in request["input"]
-                if m.get("role") in ("user", "assistant")]
+        return [(m["role"], item["text"]) for m in request["input"]
+                if m.get("role") in ("user", "assistant") for item in m["content"]]
 
     check(messages(requests[0]) == [("user", QUESTION)], "Unexpected context in the first turn")
     check(messages(requests[1]) == [("user", QUESTION), ("assistant", "".join(DELTAS)), ("user", FOLLOW_UP)],
@@ -69,6 +75,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--codex", default="codex", help="Path to the Codex CLI")
     parser.add_argument("--configuration", choices=["debug", "release"], default="debug")
+    parser.add_argument("--panel", action="store_true", help="Drive the real AppKit editor on macOS")
     args = parser.parse_args()
     executable = shutil.which(args.codex)
     check(executable, "Codex CLI not found")
@@ -92,8 +99,12 @@ relay({str(Path(executable).absolute())!r})
             profile = home / "config.toml"
             lines = profile.read_text().splitlines()
             profile.write_text("\n".join(line for line in lines if not line.startswith(("model =", "model_catalog_json ="))))
-            subprocess.run(["swift", "test", "-c", args.configuration, "--filter", "installedCodexStreamsWithLocalProvider"],
-                           check=True, cwd=ROOT, env=dict(os.environ, NEKOPANE_TEST_LOOPBACK=str(root)))
+            if args.panel:
+                test, key = "panelTalksThroughInstalledCodex", "NEKOPANE_PANEL_LOOPBACK"
+            else:
+                test, key = "installedCodexStreamsWithLocalProvider", "NEKOPANE_TEST_LOOPBACK"
+            subprocess.run(["swift", "test", "-c", args.configuration, "--filter", test],
+                           check=True, cwd=ROOT, env={**os.environ, key: str(root)})
             verify(requests, home, marker)
     print("Verified the streamed answer, process restart, follow-up, interrupt, and temporary chat.")
 
