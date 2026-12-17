@@ -33,6 +33,7 @@ extension PanelPerformance {
         var position = origin
         try await FrameDriver().run(on: screen) { link in
             if warmup > 0 { warmup -= 1; return false }
+            if previous == nil { ScrollProfile.active?.reset() }
             let start = CACurrentMediaTime()
             let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             let period = link.targetTimestamp - link.timestamp

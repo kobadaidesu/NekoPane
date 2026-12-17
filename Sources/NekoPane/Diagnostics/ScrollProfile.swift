@@ -4,11 +4,22 @@ import Darwin
 
 @MainActor
 final class ScrollProfile {
+    enum Variant: String { case sampled, full, noBackdrop, singleStyle }
     static var active: ScrollProfile?
-    var backgrounds = true
+    let backgrounds: Bool
     var fragments = 0
     private var background = [Double]()
     private var glyphs = [Double]()
+
+    init(_ variant: Variant) {
+        backgrounds = variant == .sampled || variant == .full
+    }
+
+    func reset() {
+        fragments = 0
+        background.removeAll(keepingCapacity: true)
+        glyphs.removeAll(keepingCapacity: true)
+    }
 
     func measure(_ draw: () -> Void, _ content: () -> Void) {
         let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
