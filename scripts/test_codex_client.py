@@ -107,6 +107,8 @@ def verify(requests, home, marker):
 
 
 def main():
+    from check_suite import CORE_LOOPBACK, PANEL_LOOPBACK, check_reports
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--codex", default="codex", help="Path to the Codex CLI")
     parser.add_argument("--configuration", choices=["debug", "release"], default="debug")
@@ -119,12 +121,13 @@ def main():
         marker = "NekoPane temporary fixture 51c5a"
         (root / "questions.json").write_text(json.dumps([QUESTION, FOLLOW_UP, marker, "".join(DELTAS), DELTAS[0]]))
         with client_fixture(root, executable) as requests:
-            if args.panel:
-                test, key = "panelTalksThroughInstalledCodex", "NEKOPANE_PANEL_LOOPBACK"
-            else:
-                test, key = "installedCodexStreamsWithLocalProvider", "NEKOPANE_TEST_LOOPBACK"
-            subprocess.run(["swift", "test", "-c", args.configuration, "--filter", test],
+            name = PANEL_LOOPBACK if args.panel else CORE_LOOPBACK
+            test = name.split(".")[-1].removesuffix("()")
+            key = "NEKOPANE_PANEL_LOOPBACK" if args.panel else "NEKOPANE_TEST_LOOPBACK"
+            subprocess.run(["swift", "test", "-c", args.configuration, "--filter", test,
+                            "--xunit-output", root / "suite.xml"],
                            check=True, cwd=ROOT, env={**os.environ, key: str(root)})
+            check_reports(root, [name])
             verify(requests, root / "App Support", marker)
     print("Verified the streamed answer, process restart, follow-up, interrupt, and temporary chat.")
 
