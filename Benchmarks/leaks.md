@@ -65,4 +65,12 @@ When following is active, [TranscriptView](../Sources/NekoPane/Transcript/Transc
 
 The [native regression test](https://github.com/kobadaidesu/NekoPane/actions/runs/50059447907) passed all three markers immediately and after 80 ms. It also preserved the selection and reading position while more text arrived. The [code fixture](https://github.com/kobadaidesu/NekoPane/actions/runs/50059447924) completed eleven answers in each mode. The ordinary scan held at 191 findings totaling 9,472 bytes and the logged scan at 289 totaling 18,848 bytes. Both differences were zero.
 
+We repeated both modes on the [integrated branch](https://github.com/kobadaidesu/NekoPane/actions/runs/50060825780) and [main](https://github.com/kobadaidesu/NekoPane/actions/runs/50062218550). All four processes released the previous temporary sessions. Each ordinary scan stayed at 289 findings totaling 14,432 bytes. The logged scans stayed at 289 totaling 18,848 bytes and 288 totaling 18,752 bytes respectively. Each comparison with its own first reply found zero new leaks.
+
 The result applies to new findings in the code workload, on this Mac, after the first reply. The Japanese test checks visible geometry separately. Neither demonstrates that the entire process is free of leaks.
+
+## Why we keep the differential gate
+
+A [subsequent experiment](https://github.com/kobadaidesu/NekoPane/actions/runs/50065635278) failed the ordinary scan. The live counts after one and eleven answers were both 192 findings totaling 9,552 bytes. Comparing the last state against the first memory graph reported **96 new findings totaling 4,800 bytes**. The logged scan in the same job reported zero new findings. The extra scroll controls in this experiment were inactive during the scans.
+
+Both modes passed in the [preceding job](https://github.com/kobadaidesu/NekoPane/actions/runs/50064251120) and [a repeat on main](https://github.com/kobadaidesu/NekoPane/actions/runs/50066401752). The failed observation remains in the [allocation table](../docs/measurements/allocations.tsv). Equal totals can hide a change in which objects the tool reports. The original scan reads the live baseline and writes a graph in separate calls. These observations alone cannot attribute the change to the ten additional replies.
