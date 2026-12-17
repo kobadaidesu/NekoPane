@@ -20,6 +20,22 @@ Keeping the transcript, draft selection and pet pose avoids reconstructing an un
 
 [Display-paced trials](../Sources/NekoPane/Diagnostics/DisplayTrial.swift) make a second check without forcing a draw. In the third run, across 30 calls the first eligible callback arrived in 15.82 / 34.16 ms. Its predicted presentation target was 31.63 / 46.77 ms. A callback and its prediction do not establish when light left the display. See the [panel measurements](measurements/panel.tsv) for the spread across runs.
 
+## Streaming while the display refreshes
+
+We fed one fixed-width Japanese line with an emoji on each display callback. The real session, buffer and native text view received 240 lines per trial. A subsequent callback recorded when each line had appeared in text storage. This includes time until observation. It excludes the CLI, disk history, network, model and screen presentation. The probe checked the text and the last visible line before starting the next trial.
+
+[One process](https://github.com/kobadaidesu/NekoPane/actions/runs/50042519968) ran all six permutations of three strategies on a 60 Hz display. Each cell is the median of the six trial statistics in the [18-row table](measurements/stream.tsv). CPU totals cover the main thread across 240 display intervals, including sampling but excluding any final drain.
+
+| Delay policy | Observation p50 / p95 | Peak pending rows | CPU p95 per interval | Total CPU per trial |
+| --- | ---: | ---: | ---: | ---: |
+| Wait one interval after arrival | 33.57 / 83.36 | 6 | 10.85 | 715 ms |
+| Deadline one interval after last update | 16.69 / 33.41 | 2 | 9.98 | 1,351 ms |
+| Deadline two intervals after last update | 33.29 / 50.12 | 3 | 10.00 | 885 ms |
+
+We chose two intervals. Compared with the original policy, this cut p95 observation delay by 40% and increased CPU by 24%. The fastest policy used another 466 ms of CPU for this workload. The first line still goes straight through. Its median observation time was 16.62 ms. For steady text the target is 30 updates/s on a 60 Hz display and 60 on a 120 Hz display. This target applies only to text mutations. Input, scrolling and the compositor run independently.
+
+The shipping code uses one schedule. To repeat all three, build [the comparison revision](https://github.com/kobadaidesu/NekoPane/commit/f697a3f86b71f854664fa1ca90ed542193c83a1e) on a disposable Mac desktop and run `NEKOPANE_COMPARE_STREAM=1 "$(scripts/diagnostics.sh)" --panel-performance /tmp/nekopane-comparison.json`. Read `displayLink.comparison`. Use a fresh output path for each run.
+
 ## Reading 100,000 characters
 
 The native fixture includes a fenced Swift example, Japanese text and emoji. The probe verifies the full source, code-copy range and final marker. The hidden case sends a question, hides immediately and waits for all 391 chunks without allowing the displayed text to change.
