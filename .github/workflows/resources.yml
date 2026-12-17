@@ -17,7 +17,7 @@ concurrency:
 jobs:
   measure:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -35,7 +35,7 @@ jobs:
           panel=$(scripts/diagnostics.sh)
           test -x "$panel"
           echo "PANEL=$panel" >> "$GITHUB_ENV"
-      - name: Sample 55 new processes over ten seconds each
+      - name: Sample 66 new processes over ten seconds each
         run: |
           python3 Benchmarks/resources.py "$PANEL" --codex "$NEKOPANE_TEST_CODEX" \
             --after-stream --compare-preload --runs 11 --settle 2 --seconds 10 --output dist/metrics/resources.json

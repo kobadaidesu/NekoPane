@@ -186,7 +186,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func scheduleShutdown() {
         guard !diagnostics else { return }
-        if controller.visible || controller.library.hasActiveTurns || controller.library.hasTemporaryThread
+        if loadedPanel?.visible == true || library.hasActiveTurns || library.hasTemporaryThread
             || settings?.window?.isVisible == true || settings?.waitingForLogin == true {
             idleShutdown?.cancel()
             idleShutdown = nil
@@ -276,19 +276,20 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.representedObject = command.rawValue
             if !shortcuts.conflicts.contains(command) { shortcuts.apply(command, to: item) }
         }
-        let toggle = controller.visible ? localized("Hide NekoPane", "隠す") : localized("Ask NekoPane", "質問する")
+        let toggle = loadedPanel?.visible == true ? localized("Hide NekoPane", "隠す") : localized("Ask NekoPane", "質問する")
         action(toggle, .toggle)
         action(localized("Ask about selected text", "選択したテキストを添付"), .attach)
         if !shortcuts.conflicts.isEmpty {
             action(localized("Resolve shortcut conflict…", "ショートカットの競合を解消…"), .settings)
         }
-        if controller.session?.busy == true { action(localized("Stop generating", "生成を停止"), .stop) }
+        if loadedPanel?.session?.busy == true { action(localized("Stop generating", "生成を停止"), .stop) }
         menu.addItem(.separator())
+        let selected = loadedPanel?.mode ?? defaults.string(forKey: "context").flatMap(ChatMode.init(rawValue:)) ?? .perApp
         for mode in ChatMode.allCases {
             let item = menu.addItem(withTitle: mode.label, action: #selector(contextChosen(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = mode.rawValue
-            item.state = controller.mode == mode ? .on : .off
+            item.state = selected == mode ? .on : .off
         }
         menu.addItem(.separator())
         action(localized("Settings…", "設定…"), .settings)

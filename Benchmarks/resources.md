@@ -15,8 +15,9 @@ The script uses Python's standard library. It alternates forward and reverse ord
 | `idle` | The shortcut and menu are ready. No chat window has been created. |
 | `preloaded` | The same process eagerly creates a hidden panel and pet before readiness. |
 | `first-frame` | After startup the app constructs its first panel, focuses the editor, flushes display work, hides, then reports readiness. |
-| `with-codex` | The app has started a child with an isolated profile and read account and model information. |
+| `with-codex` | The app has started a child with an isolated profile and read account and model information without creating a panel. |
 | `after-stream` | The app has displayed a synthetic answer of at least 100,000 characters and hidden the panel. |
+| `combined` | Both options are set. The panel displays the same synthetic answer and hides while the separate signed-out Codex server remains alive. The provider fixture supplies the answer. |
 
 The JSON contains raw samples and summaries per mode. Each metric includes the sample count, median, nearest-rank p95, minimum and maximum. Record the app revision, Swift, Xcode and Codex versions with the output.
 

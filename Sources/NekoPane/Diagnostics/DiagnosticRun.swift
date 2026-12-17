@@ -11,7 +11,7 @@ enum DiagnosticRun {
         guard let mode = arguments.first else { return false }
         return ["--screenshots", "--profile-scroll", "--editor-probe", "--panel-performance",
                 "--measure-idle", "--measure-with-codex", "--measure-after-stream",
-                "--measure-preloaded", "--measure-first-frame"].contains(mode)
+                "--measure-preloaded", "--measure-first-frame", "--measure-combined"].contains(mode)
     }
 
     static func start(_ app: NekoDelegate, arguments: [String]) async {
@@ -22,7 +22,11 @@ enum DiagnosticRun {
             guard arguments.count >= 2 else { throw Failure("Expected an output path") }
             let output = URL(fileURLWithPath: arguments[1])
             switch arguments[0] {
-            case "--screenshots": try await ScreenRun.run(app.controller, output: output)
+            case "--screenshots":
+                let menu = NSMenu()
+                app.menuNeedsUpdate(menu)
+                guard menu.numberOfItems > 0, app.loadedPanel == nil else { throw Failure("Menu eagerly created panel") }
+                try await ScreenRun.run(app.controller, output: output)
             case "--profile-scroll":
                 guard arguments.count == 3, let variant = ScrollProfile.Variant(rawValue: arguments[2])
                 else { throw Failure("Expected scroll variant") }
@@ -58,11 +62,14 @@ enum DiagnosticRun {
         case "--measure-first-frame":
             guard app.loadedPanel == nil else { throw Failure("Expected a cold panel") }
             firstFrame = try await PanelPerformance.firstInvocation(app)
-        case "--measure-with-codex":
+        case "--measure-with-codex", "--measure-combined":
             guard arguments.count == 3 else { throw Failure("Missing native Codex path") }
             try await app.selectCLI(URL(fileURLWithPath: arguments[2]))
             guard try await !app.cli.isSignedIn(), try await !app.cli.models().isEmpty
             else { throw Failure("Expected an isolated, signed-out server with a model catalog") }
+            if arguments[0] == "--measure-combined" {
+                characters = try await PanelPerformance.renderAndHide(app.controller)
+            }
         case "--measure-after-stream":
             characters = try await PanelPerformance.renderAndHide(app.controller)
         default: throw Failure("Unknown measurement")
