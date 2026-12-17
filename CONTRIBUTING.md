@@ -51,7 +51,11 @@ panel="$(scripts/diagnostics.sh)"
 mkdir -p dist/evidence
 "$panel" --screenshots dist/evidence/demo -AppleLanguages "(ja)"
 "$panel" --panel-performance dist/evidence/panel.json
+python3 scripts/test_full_screen.py "$panel" dist/evidence/full-screen.json
+python3 scripts/test_vscode.py "$panel" --codex "$NEKOPANE_TEST_CODEX" --output dist/evidence/editor.json
 ```
+
+The editor test uses VS Code in Applications. Pass `--download-if-missing` to use a temporary Microsoft-signed copy if needed. Omit `--codex` to test the panel with an in-memory reply. [Validation](docs/Validation.md) describes the expected results and the distinction between key events and direct invocation.
 
 For a visual change, check both system appearances, Increase Contrast, Reduce Motion, keyboard navigation and a Japanese input source. For a speed claim, keep the input, display, machine and build configuration fixed. Report the number of trials, median and p95 with both revisions. Separate local rendering, CLI work and remote inference.
 
