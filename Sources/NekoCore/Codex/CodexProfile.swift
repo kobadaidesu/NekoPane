@@ -15,7 +15,7 @@ struct CodexProfile: Sendable {
         let overrides = [
             "cli_auth_credentials_store=\"keyring\"", "model_provider=\"openai\"",
             "approval_policy=\"never\"", "sandbox_mode=\"read-only\"", "web_search=\"disabled\"",
-            "history.persistence=\"none\"", "check_for_update_on_startup=false", "project_doc_max_bytes=0",
+            "history.persistence=\"none\"", "thread_unload_delay_secs=2", "check_for_update_on_startup=false", "project_doc_max_bytes=0",
             "include_environment_context=false", "include_permissions_instructions=false",
             "include_apps_instructions=false", "include_collaboration_mode_instructions=false",
             "allow_login_shell=false", "agents.enabled=false", "analytics.enabled=false",
