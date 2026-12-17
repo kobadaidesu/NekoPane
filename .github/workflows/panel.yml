@@ -12,6 +12,7 @@ on:
       - 'Benchmarks/StyleBenchmark.swift'
       - 'Benchmarks/style.sh'
       - 'Benchmarks/leaks.py'
+      - 'Benchmarks/AppKitControl.swift'
       - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
@@ -62,8 +63,9 @@ jobs:
       - name: Check the idle app and a hidden long answer for leaks
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: |
-          python3 Benchmarks/leaks.py "$PANEL" > dist/evidence/leaks.json
-          cat dist/evidence/leaks.json
+          swiftc -O -swift-version 6 Benchmarks/AppKitControl.swift -o "$RUNNER_TEMP/AppKitControl"
+          set -o pipefail
+          python3 Benchmarks/leaks.py "$PANEL" --control "$RUNNER_TEMP/AppKitControl" | tee dist/evidence/leaks.json
       - name: Verify VS Code focus and selection across two invocations
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
