@@ -208,15 +208,21 @@ enum PanelPerformance {
         CATransaction.flush()
     }
 
-    private static func invoke(_ controller: PanelController) async throws -> (key: Double, flush: Double) {
+    private static func editorReady(_ controller: PanelController) -> Bool {
         let panel = controller.panel
         let editor = controller.pane.composer.editor
+        return controller.visible && panel.isKeyWindow && panel.firstResponder === editor && editor.window === panel
+            && editor.isEditable && !editor.isHiddenOrHasHiddenAncestor && !editor.visibleRect.isEmpty
+    }
+
+    private static func invoke(_ controller: PanelController) async throws -> (key: Double, flush: Double) {
+        let panel = controller.panel
         guard !controller.visible else { throw Failure("Panel did not hide") }
         let trace = replay
         let start = now()
         trace?.start = start
         controller.invoke()
-        while !controller.visible || !panel.isKeyWindow || panel.firstResponder !== editor {
+        while !editorReady(controller) {
             guard ms(start) < 3000 else { throw Failure("Panel did not acquire keyboard focus in 3s") }
             await Task.yield()
         }
@@ -225,8 +231,7 @@ enum PanelPerformance {
         flush(panel)
         let submitted = ms(start)
         trace?.end(.caFlush, at: submitted)
-        guard editor.window === panel, editor.isEditable, !editor.isHiddenOrHasHiddenAncestor,
-              !editor.visibleRect.isEmpty, panel.isKeyWindow else { throw Failure("Composer is unavailable") }
+        guard editorReady(controller) else { throw Failure("Composer is unavailable") }
         return (key, submitted)
     }
 
@@ -284,6 +289,7 @@ enum PanelPerformance {
                 let trace = ReplayTrace()
                 let sample = try await $replay.withValue(trace) { try await invoke(controller) }
                 guard controller.session === session else { throw Failure("Replay session changed") }
+                try verify(controller, fixture: fixture)
                 reopen.append((sample.key, sample.flush, try trace.durations()))
             } else {
                 visible.append(elapsed)
@@ -292,6 +298,9 @@ enum PanelPerformance {
             try await Task.sleep(for: .milliseconds(180))
             flush(controller.panel)
             try verify(controller, fixture: fixture)
+            guard controller.session === session, editorReady(controller) else {
+                throw Failure("Replay lost the session or composer after settling")
+            }
         }
         return [
             "visibleDeltasThroughFlushMs": summary(visible), "hiddenDeltasThroughCompletionMs": summary(hidden),
@@ -302,7 +311,7 @@ enum PanelPerformance {
                 ["invokeToKeyEditorMs": $0.key, "invokeToFlushMs": $0.flush, "phaseMs": $0.phases] as [String: Any]
             },
             "replayMethod": "Ordered wall intervals partition invoke through CA flush. "
-                + "AppKit may lay out and draw inside earlier calls. Code and end marker checked after settling.",
+                + "AppKit may lay out and draw inside earlier calls. Code and end marker checked after submission and again after settling.",
         ]
     }
 
