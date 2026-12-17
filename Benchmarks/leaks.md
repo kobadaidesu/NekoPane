@@ -74,3 +74,20 @@ The result applies to new findings in the code workload, on this Mac, after the 
 A [subsequent experiment](https://github.com/kobadaidesu/NekoPane/actions/runs/50065635278) failed the ordinary scan. The live counts after one and eleven answers were both 192 findings totaling 9,552 bytes. Comparing the last state against the first memory graph reported **96 new findings totaling 4,800 bytes**. The logged scan in the same job reported zero new findings. The extra scroll controls in this experiment were inactive during the scans.
 
 Both modes passed in the [preceding job](https://github.com/kobadaidesu/NekoPane/actions/runs/50064251120) and [a repeat on main](https://github.com/kobadaidesu/NekoPane/actions/runs/50066401752). The failed observation remains in the [allocation table](../docs/measurements/allocations.tsv). Equal totals can hide a change in which objects the tool reports. The original scan reads the live baseline and writes a graph in separate calls. These observations alone cannot attribute the change to the ten additional replies.
+
+### Compare frozen snapshots in both directions
+
+We captured two memory graphs, A and B, from the same process while it waited after the first answer. We captured a third graph after ten more answers. The [first run](https://github.com/kobadaidesu/NekoPane/actions/runs/50068148040) returned no usable summary when the same path served as both inputs to `leaks`. We kept that row as invalid and used a byte-for-byte copy at a second path for the control.
+
+In the [repeat](https://github.com/kobadaidesu/NekoPane/actions/runs/50069884351), eight fresh processes each completed eleven answers without stack logging. All [72 comparisons](../docs/measurements/heap-comparisons.tsv) reported zero new findings.
+
+| Comparison within each process | Number per process |
+| --- | ---: |
+| Live process against A, before and after replay | 2 |
+| A against its copy | 1 |
+| A and B in both directions before replay | 2 |
+| Final against A twice, A against final, final against B | 4 |
+
+Within each process, all three graphs had the same counts by allocation size. The table records those sizes in bytes followed by their counts. Across processes, **before replay**, two started with 193 findings totaling 9,632 bytes and two with 289 totaling 14,432 bytes. That difference equals the earlier 96 findings and 4,800 bytes. It shows that totals this far apart can occur before the additional answers. The earlier failure concerned a single process and lacks allocation traces. Its cause remains open. The regular check still fails on any new finding.
+
+To repeat on a disposable Mac, use [the comparison revision](https://github.com/kobadaidesu/NekoPane/commit/c54d68159b892bc9196190cb4324799b3a3de10a) and run `python3 Benchmarks/heap_identity.py "$(scripts/diagnostics.sh)"` once per process. Only aggregate counts leave the temporary directory. The regular workflow retains the two live checks above.
