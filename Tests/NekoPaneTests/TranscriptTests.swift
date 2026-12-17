@@ -111,7 +111,7 @@ struct TranscriptTests {
             NSGraphicsContext.restoreGraphicsState()
             let middle = backdropRow(height / 2)
             let center = (width / 2) * 4
-            try #require(middle[center..<(center + 4)].contains { $0 != 0 })
+            #expect(middle[center..<(center + 4)].contains { $0 != 0 })
             #expect(middle.prefix(4).allSatisfy { $0 == 0 })
             #expect(backdropRow(0) == middle, "First row changed at \(position)")
             #expect(backdropRow(height - 1) == middle, "Last row changed at \(position)")
