@@ -95,7 +95,7 @@ struct TranscriptTests {
         func checkVisible(_ suffix: String) async throws {
             let range = (document.string as NSString).range(of: suffix)
             try #require(range.location != NSNotFound)
-            func sampled(_ label: String) -> Bool {
+            func checkFrame() {
                 transcript.layoutSubtreeIfNeeded()
                 window.displayIfNeeded()
                 CATransaction.flush()
@@ -103,17 +103,12 @@ struct TranscriptTests {
                 let visible = window.convertToScreen(document.convert(previous, to: nil))
                 let rect = document.firstRect(forCharacterRange: range, actualRange: nil)
                 let gap = document.bounds.maxY - previous.maxY
-                print("Tail probe \(label) index \(range.location) gap \(gap) visible \(visible) marker \(rect)")
-                return !rect.isEmpty && visible.insetBy(dx: -1, dy: -1).contains(rect)
+                #expect(!rect.isEmpty && visible.insetBy(dx: -1, dy: -1).contains(rect),
+                        "Last marker \(rect), viewport \(visible), gap \(gap)")
             }
-            _ = sampled("first")
+            checkFrame()
             try await Task.sleep(for: .milliseconds(80))
-            let reached = sampled("settled")
-            if !reached {
-                document.scrollRangeToVisible(NSRange(location: document.string.utf16.count, length: 0))
-                _ = sampled("range")
-            }
-            #expect(reached)
+            checkFrame()
         }
         try await checkVisible("👩🏽‍💻")
         let bottom = scroll.documentVisibleRect.minY
