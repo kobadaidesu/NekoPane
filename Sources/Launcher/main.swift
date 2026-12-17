@@ -1,0 +1,3 @@
+import NekoPaneKit
+
+NekoPaneApplication.run()

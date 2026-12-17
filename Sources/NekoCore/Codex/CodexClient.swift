@@ -1,7 +1,7 @@
 import Foundation
 
 public actor CodexClient: AnswerProvider {
-    private let executable: URL
+    private let executable: URL?
     private let profile: CodexProfile
     private let rpcTimeout: Duration
     private let turnTimeout: Duration
@@ -17,11 +17,11 @@ public actor CodexClient: AnswerProvider {
     private var requests = [UUID: LiveTurn]()
     private var threads = [String: LiveTurn]()
 
-    public init(executable: URL, home: URL) {
+    public init(executable: URL?, home: URL) {
         self.init(executable: executable, home: home, rpcTimeout: .seconds(30), turnTimeout: .seconds(180))
     }
 
-    init(executable: URL, home: URL, rpcTimeout: Duration, turnTimeout: Duration) {
+    init(executable: URL?, home: URL, rpcTimeout: Duration, turnTimeout: Duration) {
         self.executable = executable
         self.profile = CodexProfile(home: home)
         self.rpcTimeout = rpcTimeout
@@ -29,6 +29,8 @@ public actor CodexClient: AnswerProvider {
     }
 
     deinit { connection?.close() }
+
+    public var isRunning: Bool { connection != nil }
 
     public func shutdown() async {
         if let server = connection { disconnect(server, reason: .cancelled) }
@@ -234,6 +236,7 @@ private extension CodexClient {
         await retiring?.value
         if let startup { return try await startup.value }
         if let connection { return connection }
+        guard let executable else { throw ChatFailure.unavailable }
         let server = try StdioTransport(executable: executable, profile: profile)
         connection = server
         Task.detached { [weak self] in

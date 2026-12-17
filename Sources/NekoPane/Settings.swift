@@ -1,0 +1,335 @@
+import AppKit
+import NekoCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum PreferencesTab { case general, account, shortcuts, pet }
+
+@MainActor
+final class SettingsWindow: NSWindowController, NSWindowDelegate {
+    private let options: Options
+    var waitingForLogin: Bool { options.waitingForLogin }
+
+    init(app: NekoDelegate) {
+        options = Options(app: app)
+        let content = NSHostingController(rootView: Preferences(options: options))
+        let window = NSWindow(contentViewController: content)
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.title = localized("NekoPane Settings", "NekoPane 設定")
+        window.center()
+        super.init(window: window)
+        window.delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func present(tab: PreferencesTab, login: Bool) {
+        options.reload()
+        options.tab = tab
+        NSApp.activate()
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        if login { options.login() }
+        else if tab == .account { options.refreshAccount() }
+    }
+
+    func checkLoginOnReturn() {
+        if options.waitingForLogin { options.refreshAccount() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.options.app.scheduleShutdown() }
+    }
+}
+
+@MainActor
+private final class Options: ObservableObject {
+    unowned let app: NekoDelegate
+    @Published var tab = PreferencesTab.general
+    @Published var mode = ChatMode.perApp
+    @Published var currentModel = ""
+    @Published var models: [String] = []
+    @Published var petEnabled = true
+    @Published var petWidth: CGFloat = 128
+    @Published var petOnDesktop = false
+    @Published var customPet = false
+    @Published var petMessage = ""
+    @Published var path = ""
+    @Published var accountMessage = ""
+    @Published var signedIn = false
+    @Published var busy = false
+    @Published var waitingForLogin = false
+    private var expiry: Task<Void, Never>?
+
+    init(app: NekoDelegate) {
+        self.app = app
+        reload()
+    }
+
+    func reload() {
+        mode = app.controller.mode
+        currentModel = app.controller.model ?? ""
+        petEnabled = app.pet.enabled
+        petWidth = app.pet.width
+        petOnDesktop = app.pet.onDesktop
+        customPet = app.pet.custom
+        path = app.executable?.path ?? ""
+    }
+
+    func setModel(_ model: String) {
+        if currentModel != model { currentModel = model }
+        app.controller.model = model.isEmpty ? nil : model
+        app.defaults.set(app.controller.model, forKey: "model")
+    }
+
+    func updatePet() {
+        app.pet.enabled = petEnabled
+        app.pet.width = petWidth
+        app.pet.onDesktop = petOnDesktop
+        app.panelChanged()
+    }
+
+    func chooseSheet() {
+        let dialog = NSOpenPanel()
+        dialog.allowedContentTypes = [.png]
+        dialog.canChooseDirectories = false
+        guard dialog.runModal() == .OK, let file = dialog.url else { return }
+        importSheet(file)
+    }
+
+    func importSheet(_ url: URL?) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await app.pet.importSheet(url)
+                reload()
+                petMessage = ""
+                app.panelChanged()
+            } catch {
+                petMessage = localized("Use one local PNG with 7 rows of 16:9 frames, up to 8 MiB.",
+                                       "16:9 のコマを 7 行並べた 8 MiB 以下の PNG を指定してください。")
+            }
+        }
+    }
+
+    func chooseCLI() {
+        let dialog = NSOpenPanel()
+        dialog.canChooseDirectories = false
+        dialog.showsHiddenFiles = true
+        dialog.prompt = localized("Use executable", "実行ファイルを選択")
+        dialog.message = localized("Choose a trusted Codex CLI executable. NekoPane will run it as your user.",
+                                   "信頼できる Codex CLI を選択してください。現在のユーザー権限で実行します。")
+        guard dialog.runModal() == .OK, let url = dialog.url else { return }
+        useCLI(url)
+    }
+
+    func useCLI(_ url: URL?) {
+        run {
+            try await self.app.selectCLI(url)
+            self.signedIn = false
+            self.models = []
+            self.reload()
+            try await self.readAccount()
+        }
+    }
+
+    func login() {
+        run {
+            let url = try await self.app.cli.startLogin()
+            guard NSWorkspace.shared.open(url) else { throw ChatFailure.authentication }
+            self.waitingForLogin = true
+            self.accountMessage = localized("Finish signing in with your browser, then return here.",
+                                            "ブラウザでログインを完了してから、この画面に戻ってください。")
+            self.expiry?.cancel()
+            self.expiry = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                guard let self else { return }
+                self.waitingForLogin = false
+                self.app.scheduleShutdown()
+            }
+        }
+    }
+
+    func logout() {
+        run {
+            try await self.app.signOut()
+            self.waitingForLogin = false
+            self.signedIn = false
+            self.models = []
+            self.setModel("")
+            self.accountMessage = localized("Signed out. Local history is still on this Mac.",
+                                            "ログアウトしました。履歴はこの Mac に残ります。")
+        }
+    }
+
+    func refreshAccount() {
+        guard !path.isEmpty else {
+            accountMessage = localized("Install the Codex CLI or choose its location.",
+                                       "Codex CLI をインストールするか、場所を指定してください。")
+            return
+        }
+        run { try await self.readAccount() }
+    }
+
+    private func readAccount() async throws {
+        guard !path.isEmpty else { throw ChatFailure.unavailable }
+        signedIn = try await app.cli.isSignedIn()
+        if signedIn {
+            waitingForLogin = false
+            expiry?.cancel()
+            accountMessage = localized("Signed in with ChatGPT", "ChatGPT にログイン済み")
+            models = try await app.cli.models()
+            if !models.contains(currentModel) { setModel("") }
+        } else if !waitingForLogin {
+            accountMessage = localized("Sign in to use your ChatGPT plan.", "ChatGPT にログインしてください。")
+        }
+    }
+
+    private func run(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer {
+                busy = false
+                app.scheduleShutdown()
+            }
+            do { try await operation() }
+            catch ChatFailure.busy {
+                accountMessage = localized("Finish generating and start a new chat to end your temporary session first.",
+                                           "生成を終了してください。一時チャットは新規会話を開始すると終了します。")
+            } catch ChatFailure.protocolError {
+                accountMessage = localized("Check the Codex version. Keep the NekoPane profile free of custom instructions.",
+                                           "Codex のバージョンを確認し、NekoPane の専用設定に独自の指示を置かないでください。")
+            } catch {
+                accountMessage = localized("Couldn’t connect to Codex. Check the executable and try again.",
+                                           "Codex に接続できません。実行ファイルを確認して再試行してください。")
+            }
+        }
+    }
+}
+
+private struct KeyboardPane: NSViewRepresentable {
+    let shortcuts: Shortcuts
+    func makeNSView(context: Context) -> ShortcutSettingsView { ShortcutSettingsView(shortcuts: shortcuts) }
+    func updateNSView(_ nsView: ShortcutSettingsView, context: Context) {}
+}
+
+private struct Preferences: View {
+    @ObservedObject var options: Options
+
+    var body: some View {
+        TabView(selection: $options.tab) {
+            general.tabItem { Label(localized("General", "一般"), systemImage: "gearshape") }.tag(PreferencesTab.general)
+            account.tabItem { Label("ChatGPT", systemImage: "person.crop.circle") }.tag(PreferencesTab.account)
+            KeyboardPane(shortcuts: options.app.controller.shortcuts)
+                .tabItem { Label(localized("Shortcuts", "ショートカット"), systemImage: "keyboard") }
+                .tag(PreferencesTab.shortcuts)
+            pet.tabItem { Label(localized("Pet", "ペット"), systemImage: "cat") }.tag(PreferencesTab.pet)
+        }
+        .frame(width: 510, height: 510)
+        .onChange(of: options.mode) { _, mode in options.app.controller.switchMode(mode) }
+        .onChange(of: options.currentModel) { _, model in options.setModel(model) }
+        .onChange(of: options.tab) { _, tab in
+            if tab == .account { options.refreshAccount() }
+        }
+    }
+
+    private var general: some View {
+        Form {
+            Section {
+                Picker(localized("Conversation", "会話"), selection: $options.mode) {
+                    ForEach(ChatMode.allCases, id: \.self) { mode in Text(mode.label).tag(mode) }
+                }
+                Text(localized("Per-app context uses the app identifier to find your last chat. NekoPane never sends the app identifier or reads your screen.",
+                               "アプリの識別子で会話を切り替えます。識別子の送信や画面の読み取りは行いません。"))
+                    .foregroundStyle(.secondary)
+                Text(localized("Temporary chats stay in memory until you start a new chat, switch modes or quit. Provider retention policies still apply.",
+                               "一時チャットは新規会話の開始、モードの切り替え、または終了までメモリに残ります。提供元の保持方針は別途適用されます。"))
+                    .foregroundStyle(.secondary)
+            }
+            Section(localized("Selected text", "選択テキスト")) {
+                Text(localized("NekoPane reads selected text only when you ask to attach it. Review or remove the attachment before sending.",
+                               "添付を選んだときだけ、選択範囲を読み取ります。送信前に内容を確認、削除できます。"))
+                Button(localized("Open Accessibility Settings", "アクセシビリティ設定を開く")) {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+            Button(localized("Show Local History Folder", "履歴の保存先を表示")) {
+                NSWorkspace.shared.open(options.app.directory)
+            }
+        }.formStyle(.grouped)
+    }
+
+    private var account: some View {
+        Form {
+            Section(localized("ChatGPT account", "ChatGPT アカウント")) {
+                HStack {
+                    Text(options.accountMessage)
+                    Spacer()
+                    if options.busy { ProgressView().controlSize(.small) }
+                }
+                HStack {
+                    if options.signedIn {
+                        Button(localized("Sign out", "ログアウト"), action: options.logout)
+                    } else {
+                        Button(localized("Sign in with ChatGPT", "ChatGPT でログイン"), action: options.login)
+                            .disabled(options.path.isEmpty)
+                    }
+                    Button(localized("Refresh", "再確認"), action: options.refreshAccount)
+                }
+                if !options.models.isEmpty {
+                    Picker(localized("Model", "モデル"), selection: $options.currentModel) {
+                        Text(localized("Codex default", "Codex の既定値")).tag("")
+                        ForEach(options.models, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                Text(localized("Codex keeps a separate sign-in for NekoPane in Keychain. Your plan’s usage limits apply.",
+                               "Codex は NekoPane 専用の認証情報をキーチェーンで管理します。プランの利用上限が適用されます。"))
+                    .foregroundStyle(.secondary)
+            }
+            Section("Codex CLI") {
+                Text(options.path.isEmpty ? localized("Not found", "未検出") : options.path)
+                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                HStack {
+                    Button(localized("Choose…", "選択…"), action: options.chooseCLI)
+                    Button(localized("Auto-detect", "自動検出")) { options.useCLI(nil) }
+                    Link(localized("Installation guide", "導入手順"), destination: URL(string: "https://developers.openai.com/codex/cli")!)
+                }
+            }
+        }.formStyle(.grouped).disabled(options.busy)
+    }
+
+    private var pet: some View {
+        Form {
+            Section {
+                Toggle(localized("Show the pet", "ペットを表示"), isOn: $options.petEnabled)
+                Toggle(localized("Keep a sleeping pet on the desktop", "非表示時も眠っている猫を表示"),
+                       isOn: $options.petOnDesktop).disabled(!options.petEnabled)
+                Picker(localized("Size", "サイズ"), selection: $options.petWidth) {
+                    Text(localized("Small", "小")).tag(CGFloat(96))
+                    Text(localized("Medium", "中")).tag(CGFloat(128))
+                    Text(localized("Large", "大")).tag(CGFloat(160))
+                }.pickerStyle(.segmented).disabled(!options.petEnabled)
+            }
+            Section(localized("Artwork", "画像")) {
+                Text(options.customPet ? localized("Custom sprite sheet", "カスタム画像") : localized("Calico", "三毛猫"))
+                HStack {
+                    Button(localized("Import PNG…", "PNG を読み込む…"), action: options.chooseSheet)
+                    Button(localized("Restore Calico", "三毛猫に戻す")) { options.importSheet(nil) }.disabled(!options.customPet)
+                }.disabled(options.busy)
+                if !options.petMessage.isEmpty { Text(options.petMessage).foregroundStyle(.secondary) }
+                Link(localized("Sprite sheet format", "画像の形式"), destination: URL(string: "https://github.com/kobadaidesu/NekoPane/blob/main/docs/Pets.md")!)
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: options.petEnabled) { options.updatePet() }
+        .onChange(of: options.petOnDesktop) { options.updatePet() }
+        .onChange(of: options.petWidth) { options.updatePet() }
+    }
+}

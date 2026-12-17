@@ -183,3 +183,21 @@ struct ChatSessionTests {
         await followUp.value
     }
 }
+
+extension ChatSessionTests {
+    @Test func signOutAndCLISwitchWaitForTemporaryChatToEnd() async throws {
+        let library = ChatLibrary(store: nil)
+        let session = library.newChat(in: .temporary(UUID()))
+        try library.checkServerChange()
+        let send = try #require(session.send(Question("Temporary"), via: provider))
+        #expect(throws: ChatFailure.busy) { try library.checkServerChange() }
+        let turn = await provider.next()
+        await provider.event(.delta("Done"), turn)
+        await provider.complete(turn)
+        await send.value
+        #expect(!library.hasActiveTurns)
+        #expect(throws: ChatFailure.busy) { try library.checkServerChange() }
+        library.discardTemporary(via: provider)
+        try library.checkServerChange()
+    }
+}
