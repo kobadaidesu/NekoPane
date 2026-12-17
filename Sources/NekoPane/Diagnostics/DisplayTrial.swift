@@ -139,7 +139,8 @@ extension PanelPerformance {
         }
         await job.value
         let answer = rows.joined()
-        guard cpu.count == rows.count, session.phase == .ready, session.lastAnswer == answer,
+        guard cpu.count == rows.count, session.phase == .ready, session.exchanges.last?.outcome == .complete,
+              session.lastAnswer == answer,
               text.string == question + answer else { throw Failure("Display-paced answer did not round-trip") }
         let last = (text.string as NSString).range(of: "1239", options: .backwards)
         let frame = text.firstRect(forCharacterRange: last, actualRange: nil)
