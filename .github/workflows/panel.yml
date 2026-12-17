@@ -6,6 +6,8 @@ on:
       - 'Sources/**'
       - Package.swift
       - 'scripts/diagnostics.sh'
+      - 'scripts/test_vscode.py'
+      - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
 
@@ -25,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build a release diagnostics executable
+        id: build
         run: |
           sw_vers
           xcodebuild -version
@@ -37,12 +40,15 @@ jobs:
         id: demo
         run: '"$PANEL" --screenshots dist/evidence/demo -AppleLanguages "(ja)"'
       - name: Measure panel latency and verify a 100,000-character reply
-        if: success() || steps.demo.outcome == 'failure'
+        if: "!cancelled() && steps.build.outcome == 'success'"
         env:
           NEKOPANE_STRESS_CYCLES: '200'
         run: |
           "$PANEL" --panel-performance dist/evidence/panel.json
           cat dist/evidence/panel.json
+      - name: Verify VS Code focus and selection across two invocations
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
       - uses: actions/upload-artifact@v7
         if: always()
         with:
