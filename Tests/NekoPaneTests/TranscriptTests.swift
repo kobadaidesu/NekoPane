@@ -74,7 +74,7 @@ struct TranscriptTests {
         #expect(view.code(at: end) == nil)
     }
 
-    @Test func followingTheLastLinePausesWhileReadingAndResumesWithEnd() throws {
+    @Test func followingTheLastLinePausesWhileReadingAndResumesWithEnd() async throws {
         let transcript = makeView()
         let window = NSWindow(
             contentRect: transcript.bounds, styleMask: .borderless, backing: .buffered, defer: false)
@@ -92,16 +92,30 @@ struct TranscriptTests {
         #expect(document.textLayoutManager != nil)
         #expect(document.isSelectable)
 
-        func checkVisible(_ suffix: String) throws {
-            transcript.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            let visible = window.convertToScreen(document.convert(document.visibleRect, to: nil))
+        func checkVisible(_ suffix: String) async throws {
             let range = (document.string as NSString).range(of: suffix)
             try #require(range.location != NSNotFound)
-            let rect = document.firstRect(forCharacterRange: range, actualRange: nil)
-            #expect(!rect.isEmpty && visible.insetBy(dx: -1, dy: -1).contains(rect))
+            func sampled(_ label: String) -> Bool {
+                transcript.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                CATransaction.flush()
+                let previous = document.visibleRect
+                let visible = window.convertToScreen(document.convert(previous, to: nil))
+                let rect = document.firstRect(forCharacterRange: range, actualRange: nil)
+                let gap = document.bounds.maxY - previous.maxY
+                print("Tail probe \(label) index \(range.location) gap \(gap) visible \(visible) marker \(rect)")
+                return !rect.isEmpty && visible.insetBy(dx: -1, dy: -1).contains(rect)
+            }
+            _ = sampled("first")
+            try await Task.sleep(for: .milliseconds(80))
+            let reached = sampled("settled")
+            if !reached {
+                document.scrollRangeToVisible(NSRange(location: document.string.utf16.count, length: 0))
+                _ = sampled("range")
+            }
+            #expect(reached)
         }
-        try checkVisible("👩🏽‍💻")
+        try await checkVisible("👩🏽‍💻")
         let bottom = scroll.documentVisibleRect.minY
         try #require(bottom > scroll.contentSize.height)
         let selection = NSRange(location: 0, length: 4)
@@ -114,10 +128,10 @@ struct TranscriptTests {
         window.displayIfNeeded()
         #expect(abs(scroll.documentVisibleRect.minY - before) < 1)
         transcript.scrollToEnd()
-        try checkVisible("再開")
+        try await checkVisible("再開")
         transcript.append("\n" + String(repeating: "次\n", count: 40) + "最終行")
         transcript.finish()
-        try checkVisible("最終行")
+        try await checkVisible("最終行")
         #expect(transcript.displayedText.hasSuffix("最終行\n"))
         #expect(document.selectedRange() == selection)
     }
