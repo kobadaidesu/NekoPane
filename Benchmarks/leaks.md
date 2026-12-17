@@ -37,3 +37,18 @@ The [first differential run](https://github.com/kobadaidesu/NekoPane/actions/run
 All 105 allocation traces in the first three rows included `TranscriptView.layout`, an AppKit content-height update, TextKit's estimate of the text container size and enumeration of text elements. The fourth row lost the ability to follow the answer. It served as a control only.
 
 Two other processes used a plain text view in a scroll view. They replaced the entire string four times per answer with increasingly long prefixes. TextKit 2 yielded one new 32-byte finding in a different viewport path. The legacy text system yielded none. Those two controls used different editing operations from the panel. They cannot establish whether switching text systems would help.
+
+## Keeping the latest line visible
+
+[The next run](https://github.com/kobadaidesu/NekoPane/actions/runs/50056842463) tried six alternatives with the original code background and final geometry check. Each process logged allocations and verified that its previous temporary session was gone after the next answer. The results cover ten further answers in each process that completed.
+
+| Method | New findings | Bytes |
+| --- | ---: | ---: |
+| Scroll the clip view to the current document height | Incomplete | — |
+| Lay out the text view first, then scroll the clip view | 0 | 0 |
+| Ask the text view to scroll to the end of the document | 46 | 1,472 |
+| Scroll the last composed character into view | 29 | 928 |
+| Lay out the text view first, then request the end range | 37 | 1,184 |
+| Ensure layout of the entire document, then request the end range | 67 | 2,144 |
+
+The first process failed to signal readiness. It supplied no usable count. The second was the only method that completed with zero new findings. The [measurement table](../docs/measurements/allocations.tsv) retains the initial counts as well as the differences. Empty results carry an explicit `invalid` label.
