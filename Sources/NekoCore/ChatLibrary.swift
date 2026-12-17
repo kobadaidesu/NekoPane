@@ -84,8 +84,8 @@ public final class ChatLibrary {
         return await open(current.context, id: items[next].id)
     }
 
-    public func deleteCurrent(via provider: any AnswerProvider) async throws {
-        guard let session = current, !session.busy else { return }
+    public func deleteCurrent(ifMatching session: ChatSession, via provider: any AnswerProvider) async throws {
+        guard current === session, !session.busy else { return }
         revision &+= 1
         if try await session.delete(via: provider) { remove(session) }
     }
