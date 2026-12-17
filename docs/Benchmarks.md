@@ -243,6 +243,8 @@ The [three jobs above](#recheck-on-the-010-development-build) also ran the [prof
 
 In the six full trials no interval used more than 19.67 ms of main-thread CPU. Background drawing took 0.95 to 1.18 ms at p95. In three separate processes, the macOS `sample` tool found `CABackingStoreSynchronize` in 117 of 446, 161 of 591 and 120 of 563 main-thread samples. The stacks include a wait for Core Animation. They do not identify the layer or tie a sampled stack to a particular gap.
 
+[Four comparisons of background drawing](../Benchmarks/scroll.md) exposed a false corner where TextKit stopped enumerating a continuous code block. With one extra check on an already laid-out neighbor, the first scroll’s median maximum gap fell from 647.29 to 36.06 ms across eight pairs. The second scroll’s median maximum rose from 20.31 to 24.49 ms. The change fixed 26 background images that differed from full-block drawing. Long gaps and the 8.33 ms CPU target still need work.
+
 ### Building the attributed text
 
 [StyleBenchmark](../Benchmarks/StyleBenchmark.swift) uses a detached TextKit 2 text view. Each timed operation parses, styles and transfers text to storage. It excludes window layout and rendering. Each size gets a warm-up and 21 rounds. Every output must equal the expected attributed string. The 100,000-character case has 4,000 code rows and 11,997 syntax spans.
