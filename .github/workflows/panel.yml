@@ -11,6 +11,7 @@ on:
       - 'scripts/profile_scroll.py'
       - 'Benchmarks/StyleBenchmark.swift'
       - 'Benchmarks/style.sh'
+      - 'Benchmarks/leaks.py'
       - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
@@ -58,6 +59,11 @@ jobs:
         run: |
           Benchmarks/style.sh > dist/evidence/style.txt
           cat dist/evidence/style.txt
+      - name: Check the idle app and a hidden long answer for leaks
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          python3 Benchmarks/leaks.py "$PANEL" > dist/evidence/leaks.json
+          cat dist/evidence/leaks.json
       - name: Verify VS Code focus and selection across two invocations
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json --download-if-missing
