@@ -211,7 +211,8 @@ struct PanelTests {
         let panel = PanelController(library: library, provider: ScriptedAnswer(),
                                     shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
         let chat = library.newChat(in: .saved(.global))
-        panel.open(chat, screen: try #require(NSScreen.main))
+        let screen = try #require(NSScreen.main)
+        panel.open(chat, screen: screen)
         defer { panel.hide() }
         let editor = panel.pane.composer.editor
         editor.setMarkedText("へんかん", selectedRange: NSRange(location: 0, length: 4),
