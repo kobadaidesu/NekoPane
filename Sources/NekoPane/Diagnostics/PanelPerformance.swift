@@ -90,6 +90,7 @@ enum PanelPerformance {
     static func renderAndHide(_ controller: PanelController) async throws -> Int {
         controller.switchMode(.temporary)
         _ = try await invoke(controller)
+        if controller.session?.exchanges.isEmpty == false { controller.perform(.newChat) }
         let fixture = Fixture()
         guard let session = controller.session, let job = session.send(Question("Fixture"), via: fixture)
         else { throw Failure("Could not start reply") }

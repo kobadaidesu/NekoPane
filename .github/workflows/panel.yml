@@ -15,7 +15,6 @@ on:
       - 'Benchmarks/StyleBenchmark.swift'
       - 'Benchmarks/style.sh'
       - 'Benchmarks/leaks.py'
-      - 'Benchmarks/AppKitControl.swift'
       - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
@@ -63,12 +62,11 @@ jobs:
         run: |
           Benchmarks/style.sh > dist/evidence/style.txt
           cat dist/evidence/style.txt
-      - name: Check the idle app and a hidden long answer for leaks
+      - name: Check for new leaks across ten more large answers
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: |
-          swiftc -O -swift-version 6 Benchmarks/AppKitControl.swift -o "$RUNNER_TEMP/AppKitControl"
           set -o pipefail
-          python3 Benchmarks/leaks.py "$PANEL" --control "$RUNNER_TEMP/AppKitControl" | tee dist/evidence/leaks.json
+          python3 Benchmarks/leaks.py "$PANEL" | tee dist/evidence/leaks.json
       - name: Locate a pinned native Codex executable
         if: "!cancelled() && steps.build.outcome == 'success'"
         id: codex

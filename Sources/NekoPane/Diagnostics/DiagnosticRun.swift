@@ -11,7 +11,7 @@ enum DiagnosticRun {
         guard let mode = arguments.first else { return false }
         if mode == "--full-screen-probe" { return true }
         return ["--screenshots", "--profile-scroll", "--editor-probe", "--panel-performance",
-                "--measure-idle", "--measure-with-codex", "--measure-after-stream",
+                "--measure-idle", "--measure-with-codex", "--measure-after-stream", "--measure-leaks",
                 "--measure-preloaded", "--measure-first-frame", "--measure-preloaded-frame", "--measure-combined"].contains(mode)
     }
 
@@ -78,6 +78,14 @@ enum DiagnosticRun {
             }
         case "--measure-after-stream":
             characters = try await PanelPerformance.renderAndHide(app.controller)
+        case "--measure-leaks":
+            characters = try await PanelPerformance.renderAndHide(app.controller)
+            try writeMarker(marker.appendingPathExtension("warm"), characters: characters)
+            let next = await Task.detached { FileHandle.standardInput.readData(ofLength: 1) }.value
+            guard next == Data([1]) else { throw Failure("Missing allocation baseline") }
+            for _ in 0..<10 {
+                characters += try await PanelPerformance.renderAndHide(app.controller)
+            }
         default: throw Failure("Unknown measurement")
         }
 
@@ -86,6 +94,10 @@ enum DiagnosticRun {
         stop.setEventHandler { Task { @MainActor in await finish(app, status: 0) } }
         stopSource = stop
         stop.resume()
+        try writeMarker(marker, characters: characters, firstFrame: firstFrame)
+    }
+
+    private static func writeMarker(_ marker: URL, characters: Int, firstFrame: Double? = nil) throws {
         var state: [String: Any] = [
             "pid": getpid(), "ready": true, "footprintBytes": try PanelPerformance.footprint(),
             "streamedCharacters": characters
