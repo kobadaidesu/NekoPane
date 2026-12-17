@@ -4,25 +4,27 @@ import NekoCore
 @MainActor
 final class ShortcutSettingsView: NSView {
     private let shortcuts: Shortcuts
+    private let language: AppLanguage
     private let status = NSTextField(wrappingLabelWithString: "")
-    private let reset = NSButton(title: "Restore Defaults", target: nil, action: nil)
+    private let reset = NSButton(title: "", target: nil, action: nil)
     private let divider = NSBox()
     private var rows: [(command: Command, label: NSTextField, button: NSButton)] = []
     private var recording: Command?
 
-    init(shortcuts: Shortcuts) {
+    init(shortcuts: Shortcuts, language: AppLanguage = .current) {
         self.shortcuts = shortcuts
+        self.language = language
         super.init(frame: .init(x: 0, y: 0, width: 460, height: 450))
         for command in Command.allCases {
-            let label = NSTextField(labelWithString: command.title)
+            let label = NSTextField(labelWithString: "")
             let button = NSButton(title: "", target: self, action: #selector(startRecording))
             button.controlSize = .small
-            button.setAccessibilityLabel("Change shortcut for \(command.title)")
             rows.append((command, label, button))
             addSubview(label)
             addSubview(button)
         }
         divider.boxType = .separator
+        reset.title = language.text("Restore Defaults", "デフォルトに戻す")
         reset.controlSize = .small
         reset.target = self
         reset.action = #selector(restore)
@@ -127,30 +129,53 @@ final class ShortcutSettingsView: NSView {
     private func refresh(error: Error? = nil) {
         let conflicts = shortcuts.conflicts
         for row in rows {
-            let binding = shortcuts.label(row.command)
+            let title = language.title(for: row.command)
             let occupied = conflicts.contains(row.command)
+            row.label.stringValue = occupied ? language.text("\(title) (in use)", "\(title)（競合）") : title
             row.label.textColor = occupied ? .systemRed : .labelColor
-            row.button.title = recording == row.command ? "Press keys…" : binding
-            row.button.toolTip = occupied ? "This shortcut is unavailable. Choose another." : row.command.title
+            row.button.title = recording == row.command
+                ? language.text("Press keys…", "キーを押す…") : shortcuts.label(row.command)
+            row.button.toolTip = occupied ? message(for: ShortcutError.unavailable) : title
+            row.button.setAccessibilityLabel(language.text(
+                "Change shortcut for \(row.label.stringValue), \(row.button.title)",
+                "「\(row.label.stringValue)」のショートカットを変更、\(row.button.title)"))
         }
 
         status.textColor = .secondaryLabelColor
         if let error {
             status.textColor = .systemRed
-            switch error {
-            case ShortcutError.inUse(let command): status.stringValue = "Already assigned to “\(command.title)”."
-            case ShortcutError.modifierRequired: status.stringValue = "Include Command, Control, or Option."
-            case ShortcutError.reserved: status.stringValue = "macOS uses this shortcut. Choose another."
-            case ShortcutError.unsupported: status.stringValue = "Choose another key."
-            default: status.stringValue = "Shortcut unavailable. Try another combination."
-            }
+            status.stringValue = message(for: error)
+            NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
+                .announcement: status.stringValue, .priority: NSAccessibilityPriorityLevel.medium.rawValue
+            ])
         } else if recording != nil {
-            status.stringValue = "Press your new shortcut. Press Esc to cancel."
+            status.stringValue = language.text("Press your new shortcut. Press Esc to cancel.",
+                                               "新しいショートカットを押してください。Esc でキャンセルします。")
         } else if !conflicts.isEmpty {
             status.textColor = .systemRed
-            status.stringValue = "A shortcut in red is unavailable. Select it to assign a different one."
+            status.stringValue = language.text("Select a shortcut marked “in use” to change it.",
+                                               "「競合」と表示されたショートカットを選んで変更してください。")
         } else {
-            status.stringValue = "The first two shortcuts work in any app. Select a shortcut to change it."
+            status.stringValue = language.text("The first two shortcuts work in any app. Select a shortcut to change it.",
+                                               "上の 2 項目はどのアプリでも使えます。変更するにはショートカットを選んでください。")
+        }
+    }
+
+    private func message(for error: Error) -> String {
+        switch error {
+        case ShortcutError.inUse(let command):
+            let title = language.title(for: command)
+            return language.text("Already assigned to “\(title)”.", "「\(title)」に割り当て済みです。")
+        case ShortcutError.modifierRequired:
+            return language.text("Include Command, Control, or Option.", "⌘、⌃、⌥ のいずれかを組み合わせてください。")
+        case ShortcutError.reserved:
+            return language.text("macOS uses this shortcut. Choose another.",
+                                 "macOS が使用中です。別の組み合わせを選んでください。")
+        case ShortcutError.unsupported:
+            return language.text("Choose another key.", "別のキーを選んでください。")
+        default:
+            return language.text("Shortcut unavailable. Try another combination.",
+                                 "このショートカットは使えません。別の組み合わせを試してください。")
         }
     }
 }

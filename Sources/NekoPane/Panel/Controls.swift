@@ -1,9 +1,5 @@
 import AppKit
 
-func localized(_ english: String, _ japanese: String) -> String {
-    Locale.preferredLanguages.first?.hasPrefix("ja") == true ? japanese : english
-}
-
 @MainActor
 final class SymbolButton: NSButton {
     var invoke: (() -> Void)?
