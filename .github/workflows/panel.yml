@@ -81,7 +81,7 @@ jobs:
         if: "!cancelled() && steps.codex.outcome == 'success'"
         run: |
           python3 scripts/test_vscode.py "$PANEL" --output dist/evidence/editor.json \
-            --download-if-missing --switch-app --codex "$NEKOPANE_TEST_CODEX"
+            --download-if-missing --switch-app --time-shortcuts --codex "$NEKOPANE_TEST_CODEX"
       - name: Keep the document focused on its full-screen Space
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_full_screen.py "$PANEL" dist/evidence/full-screen.json

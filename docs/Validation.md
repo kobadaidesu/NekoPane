@@ -18,6 +18,8 @@ In the [matching panel run](https://github.com/kobadaidesu/NekoPane/actions/runs
 
 The test inserts text directly into the native view and dispatches Return and Escape locally. It observes the effects in both processes. Check `panel.hotKeyEvents` and `leftArrowReachedGoEditor` in `editor.json`. On a desktop without event-posting permission the probe can invoke the controller directly and skips the final arrow. That path cannot verify a system shortcut.
 
+The panel workflow also passes `--time-shortcuts`. With event posting available, the report then includes **50 shortcut events**. Two open the panel for the original scenario and 48 [measure warm reopens](Benchmarks.md#option-space-with-vs-code-in-front). The [first timed run](https://github.com/kobadaidesu/NekoPane/actions/runs/50072830441) matched the three original VS Code snapshots, delivered the final Left Arrow and issued only two requests to the local provider. The saved [editor report](measurements/editor.json) shows the original two-event run.
+
 ## Switch apps without carrying a draft across
 
 [A second macOS run](https://github.com/kobadaidesu/NekoPane/actions/runs/50050241565) repeated the conversation and inserted another app between the first Escape and the second Option-Space. The [test window](../scripts/vscode/ContextWindow.swift) used a fresh bundle identifier. The probe waited for that app to become frontmost and invoked NekoPane through its controller. The second conversation opened empty, with its own ID and no Codex thread.
