@@ -125,6 +125,10 @@ The first run’s [separate controls](measurements/scroll.tsv) reached 52.17 and
 
 **The 8.33 ms budget remains open.** In the third run, 37 of 120 main-thread intervals exceeded it. A single-style control in the second run reached a CPU p95 of 7.62 ms. Profile syntax runs, paragraph layout and the compositor separately on a physical ProMotion display before claiming 120 fps. A refresh-rate cap only controls scheduling.
 
+**Why keep the paragraph walk?** We [tested a shortcut](https://github.com/kobadaidesu/NekoPane/actions/runs/50050509858) at [`f488e13`](https://github.com/kobadaidesu/NekoPane/commit/f488e139cf3d6254fd01523e54905308a3ac8a40). When both viewport edges lie inside the same code fence, the background can skip the middle paragraphs. Both processes produced matching background pixels at all 81 positions in a separate mixed document. During the timed scroll, the shortcut applied to zero of 480 eligible draws in one process and 160 of 480 in the other.
+
+Each process ran two rounds of walk, shortcut, shortcut, walk. Across [eight adjacent pairs](measurements/edge-lookup.tsv), the median of the per-trial CPU p50s went from 6.61 to 6.30 ms. The median of the p95s rose from 9.59 to 9.99 ms. Only three pairs improved at p95. We kept the existing walk. The next target is styled text layout.
+
 ### Building the attributed text
 
 [StyleBenchmark](../Benchmarks/StyleBenchmark.swift) uses a detached TextKit 2 text view. Each timed operation parses, styles and transfers text to storage. It excludes window layout and rendering. Each size gets a warm-up and 21 rounds. Every output must equal the expected attributed string. The 100,000-character case has 4,000 code rows and 11,997 syntax spans.

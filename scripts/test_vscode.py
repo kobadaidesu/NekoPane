@@ -12,6 +12,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import uuid
 
 
 EXTENSION = Path(__file__).resolve().parent / "vscode"
@@ -49,6 +50,25 @@ def vscode(root, download):
         return app / "Contents/MacOS" / plistlib.load(info)["CFBundleExecutable"]
 
 
+def build_context_app(root):
+    (root / "context-home").mkdir(mode=0o700)
+    app = root / "Context.app"
+    contents = app / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    identifier = f"org.nekopane.tests.Context.{uuid.uuid4().hex}"
+    metadata = {
+        "CFBundleIdentifier": identifier, "CFBundleExecutable": "Context", "CFBundleName": "Context",
+        "CFBundlePackageType": "APPL", "CFBundleVersion": "1", "NSPrincipalClass": "NSApplication",
+    }
+    (contents / "Info.plist").write_bytes(plistlib.dumps(metadata))
+    subprocess.run([
+        "/usr/bin/xcrun", "swiftc", "-swift-version", "6", "-target", f"{platform.machine()}-apple-macosx14.0",
+        EXTENSION / "ContextWindow.swift", "-o", contents / "MacOS/Context",
+    ], check=True, timeout=90)
+    subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", app], check=True)
+    return identifier
+
+
 def run_probe(root, diagnostic, env, codex):
     command = [diagnostic, "--editor-probe", root / "panel.json"]
     if codex is None:
@@ -83,7 +103,8 @@ def run_probe(root, diagnostic, env, codex):
     with client_fixture(root, codex, stream) as requests:
         subprocess.run(command, cwd=root, env={**env, "NEKOPANE_EDITOR_CODEX": "1"}, check=True, timeout=45)
         check(len(requests) == 2, "Expected two Go turns through the local provider")
-        evidence = request_checks(requests, root, ("com.microsoft.VSCode", "Visual Studio Code"))
+        app_ids = ("com.microsoft.VSCode", "Visual Studio Code", "org.nekopane.tests.Context")
+        evidence = request_checks(requests, root, app_ids)
         go = json.loads(conversation.read_text())
         first = [("user", go["prompt"])]
         follow_up = [*first, ("assistant", "".join(go["parts"])), ("user", go["followUp"])]
@@ -98,7 +119,8 @@ def run_probe(root, diagnostic, env, codex):
         return evidence
 
 
-def exercise(root, code, diagnostic, codex=None):
+def exercise(root, code, diagnostic, codex=None, switch_app=False):
+    context_id = build_context_app(root) if switch_app else None
     for folder in ["sample", "profile/User", "extensions", "home"]:
         (root / folder).mkdir(parents=True)
     file = root / "sample/main.go"
@@ -138,6 +160,8 @@ def exercise(root, code, diagnostic, codex=None):
                     raise RuntimeError("VS Code did not open the test selection")
                 time.sleep(0.05)
             env["NEKOPANE_EDITOR_PID"] = str(editor.pid)
+            if context_id:
+                env["NEKOPANE_CONTEXT_ID"] = context_id
             evidence = run_probe(root, diagnostic, env, codex)
             if editor.wait(timeout=35) != 0:
                 raise RuntimeError("The VS Code extension test failed")
@@ -156,6 +180,12 @@ def exercise(root, code, diagnostic, codex=None):
               for name in ["before", "after", "reopened", "panel"]}
     if evidence is not None:
         report["codex"] = evidence
+    if switch_app:
+        checks = report["panel"].get("appSwitch", {})
+        required = {"differentChatID", "differentAppContext", "noOtherTurns", "originalRestored",
+                    "draftIsolated", "attachmentIsolated", "undoCleared"}
+        if checks.keys() != required or not all(value is True for value in checks.values()):
+            raise RuntimeError("Missing per-app isolation evidence")
     if not report["before"] == report["after"] == report["reopened"]:
         raise RuntimeError("The editor state changed")
     report["leftArrowReachedGoEditor"] = (root / "caret").exists() if report["panel"]["hotKeyEvents"] else None
@@ -169,6 +199,7 @@ def main():
     parser.add_argument("diagnostic", type=Path, help="NekoPane built with -DNEKOPANE_DIAGNOSTICS")
     parser.add_argument("--download-if-missing", action="store_true", help="Use a temporary Microsoft-signed copy")
     parser.add_argument("--codex", type=Path, help="Use a native Codex CLI with a disposable loopback provider")
+    parser.add_argument("--switch-app", action="store_true", help="Visit a second, disposable Cocoa app before reopening")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if platform.system() != "Darwin":
@@ -177,7 +208,8 @@ def main():
         parser.error("Expected an executable Codex CLI")
     with tempfile.TemporaryDirectory(prefix="np-editor-") as tmp:
         root = Path(tmp).resolve()
-        report = exercise(root, vscode(root, args.download_if_missing), args.diagnostic.resolve(strict=True), args.codex)
+        code = vscode(root, args.download_if_missing)
+        report = exercise(root, code, args.diagnostic.resolve(strict=True), args.codex, args.switch_app)
     result = json.dumps(report, indent=2, sort_keys=True)
     print(result)
     if args.output:
