@@ -13,8 +13,17 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     init(app: NekoDelegate) {
         options = Options(app: app)
         let content = NSHostingController(rootView: Preferences(options: options))
-        let window = NSWindow(contentViewController: content)
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        // An accessory may still be inactive when the user leaves the quick panel for Settings.
+        let window = NSPanel(contentRect: NSRect(origin: .zero, size: content.view.fittingSize),
+                             styleMask: [.titled, .closable, .miniaturizable, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.contentViewController = content
+        window.becomesKeyOnlyIfNeeded = false
+        window.hidesOnDeactivate = false
+        window.isFloatingPanel = false
+        window.level = .normal
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        window.isRestorable = false
         window.isReleasedWhenClosed = false
         window.title = localized("NekoPane Settings", "NekoPane 設定")
         window.center()
@@ -37,6 +46,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     func checkLoginOnReturn() {
         if options.waitingForLogin { options.refreshAccount() }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        checkLoginOnReturn()
     }
 
     func windowWillClose(_ notification: Notification) {

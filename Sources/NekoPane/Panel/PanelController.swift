@@ -10,7 +10,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     let shortcuts: Shortcuts
     let library: ChatLibrary
     var provider: any AnswerProvider
-    var showSettings: (() -> Void)?
+    var showSettings: ((PreferencesTab) -> Void)?
     var signIn: (() -> Void)?
     var didChange: (() -> Void)?
     var frameChanged: (() -> Void)?
@@ -107,8 +107,15 @@ final class PanelController: NSObject, NSWindowDelegate {
         case .palette:
             if pane.showingPalette { dismissPalette() } else { showCommands() }
         case .settings:
+            let tab: PreferencesTab
+            switch visible ? session?.phase : nil {
+            case .failed(.unavailable), .failed(.protocolError), .failed(.authentication):
+                tab = .account
+            default:
+                tab = shortcuts.conflicts.isEmpty ? .general : .shortcuts
+            }
             hide(restore: false)
-            showSettings?()
+            showSettings?(tab)
         case .stop: session?.stop()
         case .pageUp: pane.transcript.movePage(up: true)
         case .pageDown: pane.transcript.movePage(up: false)
@@ -594,7 +601,7 @@ private extension PanelController {
     }
 
     func confirmDeletion() {
-        guard let session, !session.busy else { return }
+        guard let session, session.id == shownSessionID, !session.busy else { return }
         notice(
             localized("Delete from NekoPane? Codex and provider records may remain.",
                       "NekoPane の履歴から削除しますか？ Codex やプロバイダー側の記録は残る場合があります。"),
@@ -604,10 +611,12 @@ private extension PanelController {
             clearNotice()
             Task { [self] in
                 do {
-                    try await library.deleteCurrent(via: provider)
-                    guard library.current == nil else { return }
+                    try await library.deleteCurrent(ifMatching: session, via: provider)
+                    guard visible, !opening, session.id == shownSessionID, library.current == nil else { return }
                     show(library.newChat(in: session.context))
-                } catch { storageWarning() }
+                } catch {
+                    if visible, !opening, self.session === session { storageWarning() }
+                }
             }
         }
     }
