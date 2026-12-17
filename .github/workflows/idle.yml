@@ -1,0 +1,51 @@
+name: Idle wakeups
+
+on:
+  pull_request:
+    paths:
+      - 'Benchmarks/IdleUsage.swift'
+      - '.github/workflows/idle.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wakeups-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  idle:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: scripts/ci-codex.sh
+      - name: Build the release diagnostics and native sampler
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n hw.logicalcpu
+          xcodebuild -version
+          swift --version
+          swiftc -O -swift-version 6 Benchmarks/IdleUsage.swift -o "$RUNNER_TEMP/IdleUsage"
+          panel=$(scripts/diagnostics.sh)
+          test -x "$panel"
+          echo "PANEL=$panel" >> "$GITHUB_ENV"
+      - name: Validate process identity and counters in each mode
+        run: |
+          "$RUNNER_TEMP/IdleUsage" "$PANEL" --codex "$NEKOPANE_TEST_CODEX" \
+            --runs 1 --settle 1 --seconds 1
+      - name: Sample the resident UI across 33 independent processes
+        run: |
+          "$RUNNER_TEMP/IdleUsage" "$PANEL" --codex "$NEKOPANE_TEST_CODEX" \
+            --runs 11 --settle 8 --seconds 20 > idle-usage.json
+          python3 -c 'import json; print(json.load(open("idle-usage.json"))["summary"])'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: idle-usage
+          path: idle-usage.json
+          if-no-files-found: error
+          retention-days: 14
