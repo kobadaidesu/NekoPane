@@ -482,7 +482,7 @@ private extension PanelController {
             })
         }
         if session?.selection != nil {
-            rows.append(Entry(localized("Remove selection", "選択範囲を削除")) { [weak self] in self?.removeAttachment() })
+            rows.append(Entry(localized("Remove attachment", "添付を外す")) { [weak self] in self?.removeAttachment() })
         }
         if session?.lastAnswer != nil {
             rows.append(item(localized("Copy answer and hide", "回答をコピーして閉じる"), .copyAndHide))

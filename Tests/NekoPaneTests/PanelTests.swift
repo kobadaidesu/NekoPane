@@ -171,7 +171,7 @@ struct PanelTests {
         #expect(editor.string == question.text && preview.string == question.selection)
         try key(40, "k", panel, flags: .command)
         let search = try #require(view.palette.search.currentEditor() as? NSTextView)
-        search.insertText(localized("Remove selection", "選択範囲を削除"), replacementRange: search.selectedRange())
+        search.insertText(localized("Remove attachment", "添付を外す"), replacementRange: search.selectedRange())
         try key(36, "\r", panel)
         try #require(!view.showingPalette && session.selection == nil)
         #expect(preview.string.isEmpty && preview.isHiddenOrHasHiddenAncestor)

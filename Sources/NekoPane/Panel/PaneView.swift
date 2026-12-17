@@ -10,7 +10,7 @@ final class PaneView: NSView {
     let copy = SymbolButton("doc.on.doc", localized("Copy answer", "回答をコピー"))
     let retry = SymbolButton("arrow.clockwise", localized("Regenerate", "再生成"))
     let commands = SymbolButton("ellipsis", localized("Commands", "コマンド"))
-    let removeAttachment = SymbolButton("xmark.circle.fill", localized("Remove selection", "選択範囲を削除"))
+    let removeAttachment = SymbolButton("xmark.circle.fill", localized("Remove attachment", "添付を外す"))
     let noticeAction = NSButton(title: "", target: nil, action: nil)
     private let separator = NSBox()
     private let hint = Hint(labelWithString: "")
