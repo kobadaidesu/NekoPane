@@ -13,25 +13,13 @@ struct Ready: Decodable {
     let streamedCharacters: Int
 }
 
-struct Snapshot {
+struct Counters {
+    let pid: pid_t
     let usage: rusage_info_v6
     let time: UInt64
-    let server: pid_t
 
-    init(_ app: Process, combined: Bool) throws {
-        guard app.isRunning else { throw Failure("App exited before sampling") }
-        let pid = app.processIdentifier
-        var children = [pid_t](repeating: 0, count: 2)
-        let count = children.withUnsafeMutableBytes { buffer in
-            errno = 0
-            let result = proc_listchildpids(pid, buffer.baseAddress, Int32(buffer.count))
-            return result == 0 && errno != 0 ? -1 : result
-        }
-        guard combined ? count == 1 && children[0] > 0 : count == 0 else {
-            throw Failure("Could not verify expected app children")
-        }
-        server = children[0]
-
+    init(_ pid: pid_t) throws {
+        self.pid = pid
         var info = rusage_info_v6()
         let start = mach_absolute_time()
         let result = withUnsafeMutablePointer(to: &info) { pointer in
@@ -48,18 +36,38 @@ struct Snapshot {
     }
 }
 
+struct Snapshot {
+    let ui: Counters
+    let codex: Counters?
+
+    init(_ app: Process, combined: Bool) throws {
+        guard app.isRunning else { throw Failure("App exited before sampling") }
+        let pid = app.processIdentifier
+        let server = try Self.child(of: pid, expected: combined)
+        if let server { _ = try Self.child(of: server, expected: false) }
+        ui = try Counters(pid)
+        codex = try server.map(Counters.init)
+    }
+
+    private static func child(of pid: pid_t, expected: Bool) throws -> pid_t? {
+        var children = [pid_t](repeating: 0, count: 2)
+        let count = children.withUnsafeMutableBytes { buffer in
+            errno = 0
+            let result = proc_listchildpids(pid, buffer.baseAddress, Int32(buffer.count))
+            return result == 0 && errno != 0 ? -1 : result
+        }
+        guard expected ? count == 1 && children[0] > 0 : count == 0 else {
+            throw Failure("Could not verify expected process tree")
+        }
+        return expected ? children[0] : nil
+    }
+}
+
 typealias Sample = [String: Double]
 
-func measure(_ app: Process, combined: Bool, seconds: Double) throws -> Sample {
-    var scale = mach_timebase_info_data_t()
-    guard mach_timebase_info(&scale) == KERN_SUCCESS, scale.denom > 0, scale.numer > 0 else {
-        throw Failure("Unavailable Mach timebase")
-    }
-    let first = try Snapshot(app, combined: combined)
-    Thread.sleep(forTimeInterval: seconds)
-    let last = try Snapshot(app, combined: combined)
+func delta(_ first: Counters, _ last: Counters, nsPerTick: Double) throws -> Sample {
     let a = first.usage, b = last.usage
-    guard a.ri_proc_start_abstime == b.ri_proc_start_abstime, first.server == last.server,
+    guard first.pid == last.pid, a.ri_proc_start_abstime == b.ri_proc_start_abstime,
           first.time < last.time, a.ri_user_time <= b.ri_user_time, a.ri_system_time <= b.ri_system_time,
           a.ri_interrupt_wkups <= b.ri_interrupt_wkups, a.ri_pkg_idle_wkups <= b.ri_pkg_idle_wkups else {
         throw Failure("Process identity changed or counters went backwards")
@@ -68,7 +76,6 @@ func measure(_ app: Process, combined: Bool, seconds: Double) throws -> Sample {
     // XNU task_power_info_locked records both CPU times in Mach ticks.
     let wall = Double(last.time - first.time)
     let cpu = Double(b.ri_user_time - a.ri_user_time) + Double(b.ri_system_time - a.ri_system_time)
-    let nsPerTick = Double(scale.numer) / Double(scale.denom)
     let elapsed = wall * nsPerTick / 1e9
     let interrupts = Double(b.ri_interrupt_wkups - a.ri_interrupt_wkups)
     let package = Double(b.ri_pkg_idle_wkups - a.ri_pkg_idle_wkups)
@@ -80,6 +87,29 @@ func measure(_ app: Process, combined: Bool, seconds: Double) throws -> Sample {
     ]
     if a.ri_energy_nj > 0, b.ri_energy_nj > a.ri_energy_nj, cpu > 0 {
         row["energy_nj"] = Double(b.ri_energy_nj - a.ri_energy_nj)
+    }
+    return row
+}
+
+func measure(_ app: Process, combined: Bool, seconds: Double) throws -> Sample {
+    var scale = mach_timebase_info_data_t()
+    guard mach_timebase_info(&scale) == KERN_SUCCESS, scale.denom > 0, scale.numer > 0 else {
+        throw Failure("Unavailable Mach timebase")
+    }
+    let nsPerTick = Double(scale.numer) / Double(scale.denom)
+    let first = try Snapshot(app, combined: combined)
+    Thread.sleep(forTimeInterval: seconds)
+    let last = try Snapshot(app, combined: combined)
+    var row = try delta(first.ui, last.ui, nsPerTick: nsPerTick)
+    if let start = first.codex, let end = last.codex {
+        let child = try delta(start, end, nsPerTick: nsPerTick)
+        for (key, value) in child { row["codex_" + key] = value }
+        let gap = max(start.time - first.ui.time, end.time - last.ui.time)
+        row["max_snapshot_gap_ms"] = Double(gap) * nsPerTick / 1e6
+        for key in ["cpu_pct", "footprint_start_mb", "footprint_end_mb"] {
+            guard let ui = row[key], let server = child[key] else { throw Failure("Incomplete pair") }
+            row["pair_" + key] = ui + server
+        }
     }
     return row
 }
@@ -137,6 +167,11 @@ func summarize(_ rows: [Sample]) -> [String: Any] {
         "below_0.5_pct": rows.compactMap { $0["cpu_pct"] }.filter { $0 < 0.5 }.count,
         "energy_nj": NSNull(), "energy_observations": rows.filter { $0["energy_nj"] != nil }.count,
     ]
+    if rows[0]["pair_cpu_pct"] != nil {
+        report["pair_below_0.5_pct"] = rows.compactMap { $0["pair_cpu_pct"] }.filter { $0 < 0.5 }.count
+        report["codex_energy_nj"] = NSNull()
+        report["codex_energy_observations"] = rows.filter { $0["codex_energy_nj"] != nil }.count
+    }
     for key in rows[0].keys {
         let values = rows.compactMap { $0[key] }.sorted()
         let n = values.count
@@ -179,7 +214,7 @@ func run() throws {
     let report: [String: Any] = [
         "runs": runs, "settle_seconds": settle, "requested_seconds": seconds,
         "macOS": ProcessInfo.processInfo.operatingSystemVersionString,
-        "scope": "NekoPane process only. CPU is percent of one core. MB is decimal.",
+        "scope": "UI by default, codex_ for its child, pair_ for sums per trial. CPU is percent of one core. MB is decimal.",
         "wakeups": "XNU interrupt and platform idle counters measure separate categories. Neither counts every wake.",
         "energy": "Task energy in nanojoules. Missing samples and null summaries mean unavailable.",
         "samples": groups, "summary": groups.mapValues(summarize),
