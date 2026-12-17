@@ -255,6 +255,9 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         let width = max(1, text.bounds.width - 2 * origin.x)
         var block = CGRect.null
         var active: String?
+        #if NEKOPANE_DIAGNOSTICS
+        var previousEnd = range.location
+        #endif
         func fill() {
             guard !block.isNull else { return }
             let rect = convert(block.offsetBy(dx: origin.x, dy: origin.y), from: text)
@@ -281,12 +284,31 @@ final class TranscriptView: NSView, NSTextViewDelegate {
             #if NEKOPANE_DIAGNOSTICS
             ScrollProfile.active?.fragments += 1
             #endif
-            guard fragment.rangeInElement.location.compare(range.endLocation) == .orderedAscending else { return false }
+            let past = fragment.rangeInElement.location.compare(range.endLocation) != .orderedAscending
+            #if NEKOPANE_DIAGNOSTICS
+            if past {
+                let edge = visible.maxY - origin.y
+                guard ScrollProfile.active?.variant == .paintRect,
+                      !block.isNull, block.maxY >= edge, block.maxY <= edge + 5,
+                      fragment.state == .layoutAvailable,
+                      fragment.rangeInElement.location.compare(previousEnd) == .orderedSame
+                else { return false }
+            }
+            #else
+            if past { return false }
+            #endif
             let frame = fragment.layoutFragmentFrame
             if frame.minY > clip.maxY { return false }
-            guard frame.maxY >= clip.minY, let paragraph = fragment.textElement as? NSTextParagraph else { return true }
+            guard frame.maxY >= clip.minY, let paragraph = fragment.textElement as? NSTextParagraph else { return !past }
             let line = paragraph.attributedString
             let group = line.length == 0 ? nil : line.attribute(TranscriptStyle.codeGroup, at: 0, effectiveRange: nil) as? String
+            #if NEKOPANE_DIAGNOSTICS
+            if past {
+                guard group == active, frame.minY == block.maxY else { return false }
+                ScrollProfile.active?.extensions += 1
+            }
+            previousEnd = fragment.rangeInElement.endLocation
+            #endif
             if group != active {
                 fill()
                 active = group
@@ -294,7 +316,7 @@ final class TranscriptView: NSView, NSTextViewDelegate {
             if group != nil {
                 block = block.union(CGRect(x: 0, y: frame.minY, width: width, height: frame.height))
             }
-            return true
+            return !past
         }
         fill()
     }

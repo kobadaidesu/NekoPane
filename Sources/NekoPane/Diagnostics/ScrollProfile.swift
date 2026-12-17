@@ -16,6 +16,7 @@ final class ScrollProfile {
     var interiors = 0
     var rectangles = 0
     var rounded = 0
+    var extensions = 0
     private var background = [Double]()
 
     init(_ variant: Variant) {
@@ -28,6 +29,7 @@ final class ScrollProfile {
         interiors = 0
         rectangles = 0
         rounded = 0
+        extensions = 0
         background.removeAll(keepingCapacity: true)
     }
 
@@ -44,6 +46,7 @@ final class ScrollProfile {
             values["interiors"] = interiors
             values["rectangles"] = rectangles
             values["rounded"] = rounded
+            values["extensions"] = extensions
         }
         if !background.isEmpty {
             values["backgroundCPUms"] = PanelPerformance.summary(background)

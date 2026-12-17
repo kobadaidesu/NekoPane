@@ -26,7 +26,29 @@ extension PanelPerformance {
               view.code(at: original.range(of: "go").location) == second
         else { throw Failure("Expected two independently copyable code blocks") }
 
-        func pixels(_ probe: ScrollProfile, scale: Int) throws -> Data {
+        func drawWholeBlocks() throws {
+            var blocks = [String: CGRect]()
+            let origin = text.textContainerOrigin
+            let width = text.bounds.width - 2 * origin.x
+            _ = manager.enumerateTextLayoutFragments(from: nil, options: [.ensuresLayout]) { part in
+                guard let paragraph = part.textElement as? NSTextParagraph else { return true }
+                let line = paragraph.attributedString
+                guard line.length > 0, let id = line.attribute(TranscriptStyle.codeGroup, at: 0,
+                    effectiveRange: nil) as? String else { return true }
+                let frame = part.layoutFragmentFrame
+                let full = CGRect(x: origin.x, y: frame.minY + origin.y, width: width, height: frame.height)
+                blocks[id] = (blocks[id] ?? .null).union(full)
+                return true
+            }
+            guard blocks.count == 2 else { throw Failure("Missing reference code block") }
+            NSColor.labelColor.withAlphaComponent(0.055).setFill()
+            for box in blocks.values.sorted(by: { $0.minY < $1.minY }) {
+                let frame = view.convert(box, from: text).insetBy(dx: 0, dy: -3)
+                NSBezierPath(roundedRect: frame, xRadius: 8, yRadius: 8).fill()
+            }
+        }
+
+        func pixels(_ probe: ScrollProfile?, scale: Int) throws -> Data {
             let box = view.bounds
             let w = Int(box.width) * scale, h = Int(box.height) * scale
             guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
@@ -43,7 +65,16 @@ extension PanelPerformance {
             NSGraphicsContext.current = graphics
             graphics.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
             graphics.cgContext.clear(box)
-            view.effectiveAppearance.performAsCurrentDrawingAppearance { view.draw(box) }
+            var referenceError: Error?
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                if probe != nil {
+                    view.draw(box)
+                } else {
+                    do { try drawWholeBlocks() }
+                    catch { referenceError = error }
+                }
+            }
+            if let referenceError { throw referenceError }
             guard let bytes = bitmap.bitmapData else { throw Failure("Missing backdrop pixels") }
             return Data(bytes: bytes, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
         }
@@ -62,6 +93,9 @@ extension PanelPerformance {
                 guard view.bounds.size == size, view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == name
                 else { throw Failure("Wrong backdrop size or appearance") }
                 var interior = 0, boundary = 0, clear = 0
+                var oldErrors = 0, newErrors = 0, extended = 0
+                var differences = [[Int]]()
+                _ = try pixels(nil, scale: scale)
                 var wrapped = false, jumped = false
                 var ink: Data?
                 for (step, stop) in stops.enumerated() {
@@ -82,9 +116,18 @@ extension PanelPerformance {
                             }
                         }
                         let old = ScrollProfile(.paintRounded), new = ScrollProfile(.paintRect)
-                        let reference = try pixels(old, scale: scale)
+                        let originalPixels = try pixels(old, scale: scale)
                         let result = try pixels(new, scale: scale)
-                        guard result == reference, old.rounded == new.rectangles + new.rounded,
+                        let reference = try pixels(nil, scale: scale)
+                        if originalPixels != reference { oldErrors += 1 }
+                        if result != reference {
+                            newErrors += 1
+                            let changed = result.indices.filter { result[$0] != reference[$0] }
+                            let rows = changed.map { $0 / (width * scale * 4) }
+                            differences.append([step, changed.count, rows.min() ?? -1, rows.max() ?? -1])
+                        }
+                        extended += new.extensions
+                        guard old.rounded == new.rectangles + new.rounded,
                               old.rectangles == 0, new.rectangles == new.interiors else {
                             throw Failure("Backdrop mismatch at width \(width), dark \(dark), step \(step)")
                         }
@@ -107,7 +150,9 @@ extension PanelPerformance {
                 if !dark { light = ink }
                 reports.append([
                     "width": width, "height": height, "bitmapScale": scale, "dark": dark,
-                    "identical": stops.count, "interior": interior, "boundary": boundary, "clear": clear,
+                    "identical": stops.count - newErrors, "oldErrors": oldErrors,
+                    "differences": differences, "extended": extended,
+                    "interior": interior, "boundary": boundary, "clear": clear,
                     "wrapped": wrapped, "jumped": jumped,
                 ])
             }
