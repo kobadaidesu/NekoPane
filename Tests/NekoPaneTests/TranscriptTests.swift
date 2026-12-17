@@ -46,6 +46,34 @@ struct TranscriptTests {
         #expect(transcript.code(at: 0) == nil)
     }
 
+    @Test func adjacentCodeBlocksKeepUnicodeColorsAndTheirOwnCopyRanges() throws {
+        let view = makeView()
+        let fence = String(repeating: "`", count: 3)
+        let first = "let pet = \"🐈\"\n\n  print(42) // 猫\n"
+        let second = "func f() {\n    println(\"二\")"
+        view.beginTurn(question: "説明して")
+        view.append("\(fence)swift\n\(first)\(fence)\n\(fence)go\n\(second)")
+        let text = view.displayedText as NSString
+        let number = text.range(of: "42").location
+        let partial = text.range(of: "二").location
+        try #require(number != NSNotFound && partial != NSNotFound)
+        #expect(view.code(at: number) == first)
+        #expect(view.code(at: partial) == second)
+        let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+        let storage = try #require((scroll.documentView as? NSTextView)?.textStorage)
+        var colored = NSRange()
+        let color = storage.attribute(.foregroundColor, at: number, effectiveRange: &colored) as? NSColor
+        #expect(color == TranscriptStyle.link)
+        #expect(colored == text.range(of: "42"))
+        view.append("\n}\n\(fence)\n終端")
+        view.finish()
+        #expect(view.code(at: number) == first)
+        #expect(view.code(at: partial) == second + "\n}\n")
+        let end = (view.displayedText as NSString).range(of: "終端").location
+        try #require(end != NSNotFound)
+        #expect(view.code(at: end) == nil)
+    }
+
     @Test func readingEarlierTextDisablesForcedScrollDuringGeneration() throws {
         let transcript = makeView()
         let window = NSWindow(

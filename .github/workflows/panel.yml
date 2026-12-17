@@ -8,6 +8,8 @@ on:
       - 'scripts/diagnostics.sh'
       - 'scripts/test_vscode.py'
       - 'scripts/profile_scroll.py'
+      - 'Benchmarks/StyleBenchmark.swift'
+      - 'Benchmarks/style.sh'
       - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
@@ -53,6 +55,11 @@ jobs:
       - name: Compare styled scrolling with two controls
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/profile_scroll.py "$PANEL" dist/evidence
+      - name: Compare row and block styling in the same AppKit process
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          Benchmarks/style.sh > dist/evidence/style.txt
+          cat dist/evidence/style.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
