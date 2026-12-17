@@ -70,8 +70,10 @@ exports.run = async function () {
     if (panel.hotKeyEvents === 2) {
         stage("checking keyboard delivery to editor");
         await waitFor("Left Arrow did not collapse the selection", () =>
-            vscode.window.activeTextEditor === editor && editor.selection.isEmpty &&
-            editor.selection.active.isEqual(range.start) && doc.getText() === source);
+            vscode.window.state.focused && vscode.window.activeTextEditor === editor &&
+            editor.selections.length === 1 && editor.selection.isEmpty &&
+            editor.selection.active.isEqual(range.start) && !doc.isDirty && doc.getText() === source);
         fs.writeFileSync(path.join(root, "caret"), "ok", { flag: "wx" });
+        stage("confirmed keyboard delivery");
     }
 };
