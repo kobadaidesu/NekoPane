@@ -20,8 +20,7 @@ class InvalidScan(Exception):
     pass
 
 
-def scan(process, *options):
-    phase = "diff" if len(options) == 1 else "baseline" if options else "final"
+def run_tool(process, phase, *options):
     if process.poll() is not None:
         raise InvalidScan("Diagnostic app exited before the scan")
     result = subprocess.run(
@@ -31,6 +30,11 @@ def scan(process, *options):
     )
     if process.poll() is not None or result.returncode not in (0, 1):
         raise InvalidScan(f"Failed to scan the live child during {phase}")
+    return result
+
+
+def scan(process, phase, *options):
+    result = run_tool(process, phase, *options)
     totals = SUMMARY.findall(result.stdout)
     if len(totals) != 1:
         raise InvalidScan(f"Expected one leaks summary during {phase}, got {len(totals)}")
@@ -67,14 +71,16 @@ def trial(app):
         )
         try:
             ready(process, marker.with_suffix(".json.warm"), 100_000)
-            before = scan(process, "-outputGraph", graph)
-            if not graph.is_file() or not graph.stat().st_size or marker.exists():
+            before = scan(process, "baseline")
+            capture = run_tool(process, "graph", "-outputGraph", graph)
+            if (capture.returncode or not graph.is_file() or graph.is_symlink()
+                    or not graph.stat().st_size or marker.exists()):
                 raise InvalidScan("Missing baseline or premature replay")
             with process.stdin:
                 process.stdin.write(b"\x01")
             ready(process, marker, 1_100_000)
-            after = scan(process)
-            added = scan(process, f"-diffFrom={graph}")
+            after = scan(process, "final")
+            added = scan(process, "diff", f"-diffFrom={graph}")
         finally:
             if not process.stdin.closed:
                 process.stdin.close()
