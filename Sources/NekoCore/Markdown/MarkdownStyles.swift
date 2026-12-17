@@ -64,8 +64,56 @@ enum MarkdownStyles {
     private static let slashTokens = try! NSRegularExpression(pattern: #"(//.*|/\*.*?(?:\*/|$))|"# + tokenPattern)
     private static let hashTokens = try! NSRegularExpression(pattern: #"(#.*)|"# + tokenPattern)
 
+    // Every byte before the comment must be one UTF-16 unit. If token boundaries
+    // need more than ASCII words and integers, let the regex handle the whole line.
+    private static func simpleCode(_ text: String, comment: String) -> [MarkdownSpan]? {
+        func digit(_ c: UInt8) -> Bool { ("0"..."9").contains(Unicode.Scalar(c)) }
+        func word(_ c: UInt8) -> Bool {
+            let s = Unicode.Scalar(c)
+            return digit(c) || s == "_" || ("A"..."Z").contains(s) || ("a"..."z").contains(s)
+        }
+
+        var input = text
+        return input.withUTF8 { bytes in
+            let marker = comment.unicodeScalars.first
+            let end = bytes.indices.first { i in
+                let c = Unicode.Scalar(bytes[i])
+                if c == ".", i + 1 < bytes.count, digit(bytes[i + 1]) { return true }
+                return !c.isASCII || c == marker || c == "\"" || c == "'" || c == "`"
+            } ?? bytes.endIndex
+            var code = bytes[..<end]
+            let tail = bytes[end...]
+            if !tail.isEmpty {
+                guard tail.starts(with: comment.utf8), !text.contains(where: \.isNewline) else { return nil }
+            }
+            var spans: [MarkdownSpan] = []
+            while let start = code.firstIndex(where: word) {
+                let token = code[start...].prefix(while: word)
+                code = code[token.endIndex...]
+                let style: MarkdownSpan.Style
+                if digit(bytes[start]) {
+                    guard token.allSatisfy(digit) else { return nil }
+                    style = .number
+                } else if keywords.contains(String(decoding: token, as: UTF8.self)) {
+                    style = .keyword
+                } else if code.first == UInt8(ascii: "(") {
+                    style = .function
+                } else { continue }
+                let range = NSRange(location: start, length: token.count)
+                spans.append(MarkdownSpan(range: range, style: style))
+            }
+            if !tail.isEmpty {
+                let range = NSRange(location: tail.startIndex, length: text.utf16.count - tail.startIndex)
+                spans.append(MarkdownSpan(range: range, style: .comment))
+            }
+            return spans
+        }
+    }
+
     static func code(_ text: String, language: String) -> [MarkdownSpan] {
-        let pattern = hashComments.contains(language.lowercased()) ? hashTokens : slashTokens
+        let hash = hashComments.contains(language.lowercased())
+        if let spans = simpleCode(text, comment: hash ? "#" : "//") { return spans }
+        let pattern = hash ? hashTokens : slashTokens
         let source = text as NSString
         return pattern.matches(in: text, range: NSRange(location: 0, length: source.length)).compactMap { match in
             if match.range(at: 1).location != NSNotFound {
