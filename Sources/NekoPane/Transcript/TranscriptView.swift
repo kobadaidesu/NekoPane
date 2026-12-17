@@ -78,6 +78,9 @@ final class TranscriptView: NSView, NSTextViewDelegate {
 
     func append(_ chunk: String) {
         guard !chunk.isEmpty else { return }
+        #if NEKOPANE_DIAGNOSTICS
+        PanelPerformance.replay?.end(.prepareAnswer)
+        #endif
         apply(stream.append(chunk))
     }
 
@@ -165,6 +168,9 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         case .render(let complete, let preview):
             let start = previewStart
             if complete.isEmpty && preview == nil && start == storage.length { return }
+            #if NEKOPANE_DIAGNOSTICS
+            PanelPerformance.replay?.end(.parse)
+            #endif
             let batch = NSMutableAttributedString(string: "")
             TranscriptStyle.append(complete, to: batch, group: &codeGroup)
             previewStart = start + batch.length
@@ -182,7 +188,13 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         changingLayout = true
         defer { changingLayout = false }
         let range = NSRange(location: offset, length: storage.length - offset)
+        #if NEKOPANE_DIAGNOSTICS
+        PanelPerformance.replay?.end(.style)
+        #endif
         storage.replaceCharacters(in: range, with: content)
+        #if NEKOPANE_DIAGNOSTICS
+        PanelPerformance.replay?.end(.storage)
+        #endif
         needsDisplay = true
         if follow {
             needsLayout = true

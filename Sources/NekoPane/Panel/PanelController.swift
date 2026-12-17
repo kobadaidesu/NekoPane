@@ -192,8 +192,17 @@ final class PanelController: NSObject, NSWindowDelegate {
     func open(_ next: ChatSession, screen: NSScreen?) {
         opening = false
         if let screen { place(on: screen) }
+        #if NEKOPANE_DIAGNOSTICS
+        PanelPerformance.replay?.end(.resolveAndPlace)
+        #endif
         show(next, orderingFront: true)
+        #if NEKOPANE_DIAGNOSTICS
+        PanelPerformance.replay?.end(.resizeAndResponder)
+        #endif
         panel.makeKeyAndOrderFront(nil)
+        #if NEKOPANE_DIAGNOSTICS
+        PanelPerformance.replay?.end(.orderFront)
+        #endif
         if panel.firstResponder !== pane.composer.editor { panel.makeFirstResponder(pane.composer.editor) }
         didChange?()
         signposter.emitEvent("KeyPanel")
@@ -288,6 +297,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         pane.state(for: next, pinned: pinned, visible: orderingFront || visible)
         displayedPhase = next.phase
         if !orderingFront { didChange?() }
+        #if NEKOPANE_DIAGNOSTICS
+        PanelPerformance.replay?.end(.finishAndControls)
+        #endif
         resize()
         if panel.firstResponder !== editor { panel.makeFirstResponder(editor) }
     }
