@@ -141,3 +141,14 @@ private func styledText(_ line: MarkdownLine, _ style: MarkdownSpan.Style) -> [S
     #expect(styledText(lines[3], .string) == ["\"//\""])
     #expect(styledText(lines[3], .comment) == ["/* 99 */", "// 🐈"])
 }
+
+@Test func longCodeKeepsTheFinalCallAndItsComment() throws {
+    let identifier = String(repeating: "a", count: 100_000)
+    let lines = parse(["~~~swift\n", identifier, "(\"猫\", 1.5) // 🐈\n~~~\n"])
+    let code = try #require(lines.first { $0.kind == .code })
+    #expect(code.spans.first?.style == .function)
+    #expect(code.spans.first?.range == NSRange(location: 0, length: identifier.utf16.count))
+    #expect(styledText(code, .string) == ["\"猫\""])
+    #expect(styledText(code, .number) == ["1.5"])
+    #expect(styledText(code, .comment) == ["// 🐈"])
+}

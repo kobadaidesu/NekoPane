@@ -60,7 +60,7 @@ enum MarkdownStyles {
         "python", "py", "ruby", "rb", "sh", "bash", "zsh", "yaml", "toml",
     ]
     private static let tokenPattern =
-        #"("(?:\\.|[^"\\])*+"?|'(?:\\.|[^'\\])*+'?|`[^`]*`?)|\b([0-9]+(?:\.[0-9]+)?)\b|\b([A-Za-z_]\w*)(\()?"#
+        #"("(?:\\.|[^"\\])*+"?|'(?:\\.|[^'\\])*+'?|`[^`]*`?)|\b([0-9]+(?:\.[0-9]+)?)\b|\b([A-Za-z_][\w]*)(\()?"#
     private static let slashTokens = try! NSRegularExpression(pattern: #"(//.*|/\*.*?(?:\*/|$))|"# + tokenPattern)
     private static let hashTokens = try! NSRegularExpression(pattern: #"(#.*)|"# + tokenPattern)
 
