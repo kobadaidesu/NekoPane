@@ -169,6 +169,17 @@ The first run’s [separate controls](measurements/scroll.tsv) reached 52.17 and
 
 Each process ran two rounds of walk, shortcut, shortcut, walk. Across [eight adjacent pairs](measurements/edge-lookup.tsv), the median of the per-trial CPU p50s went from 6.61 to 6.30 ms. The median of the p95s rose from 9.59 to 9.99 ms. Only three pairs improved at p95. We kept the existing walk. The next target is styled text layout.
 
+### The first scroll in a fresh process
+
+The [three jobs above](#recheck-on-the-010-development-build) also ran the [profile script](../scripts/profile_scroll.py) separately from the panel timings. Each process opened the same 100,000-character fixture, waited for expansion and performed six warm-up callbacks before the first 120-step scroll. The script ran the full background, two trials without the background and the full background again. [The per-process results](measurements/first-scroll.tsv) show a difference in elapsed time that the CPU counter misses.
+
+| Six fresh processes per variant | Shortest maximum gap | Median maximum gap | Longest maximum gap |
+| --- | ---: | ---: | ---: |
+| With the code background | 583.48 ms | 849.62 ms | 933.72 ms |
+| Without the background or its geometry walk | 19.54 ms | 60.17 ms | 114.32 ms |
+
+In the six full trials no interval used more than 19.67 ms of main-thread CPU. Background drawing took 0.95 to 1.18 ms at p95. In three separate processes, the macOS `sample` tool found `CABackingStoreSynchronize` in 117 of 446, 161 of 591 and 120 of 563 main-thread samples. The stacks include a wait for Core Animation. They do not identify the layer or tie a sampled stack to a particular gap.
+
 ### Building the attributed text
 
 [StyleBenchmark](../Benchmarks/StyleBenchmark.swift) uses a detached TextKit 2 text view. Each timed operation parses, styles and transfers text to storage. It excludes window layout and rendering. Each size gets a warm-up and 21 rounds. Every output must equal the expected attributed string. The 100,000-character case has 4,000 code rows and 11,997 syntax spans.
