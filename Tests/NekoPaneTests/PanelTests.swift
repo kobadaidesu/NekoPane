@@ -5,14 +5,17 @@ import Testing
 
 private actor ScriptedAnswer: AnswerProvider {
     private(set) var questions: [String] = []
+    private let opening: String
     private var held: CheckedContinuation<Void, Error>?
     private var began = false
     private var wait: CheckedContinuation<Void, Never>?
 
+    init(opening: String = "First ") { self.opening = opening }
+
     func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
         questions.append(request.text)
         await emit(.thread(request.threadID ?? "thread"))
-        await emit(.delta("First "))
+        await emit(.delta(opening))
         if questions.count == 1 {
             began = true
             wait?.resume()
@@ -109,6 +112,49 @@ struct PanelTests {
         #expect(panel.isVisible)
         #expect(panel.firstResponder === editor)
         #expect(chat.exchanges.count == 2)
+    }
+
+    @Test func hidingWhileReadingAnAnswerPreservesTheSelectionAndScrollPosition() async throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let opening = String(repeating: "本文 🐈\n", count: 6) + "ここを読む\n"
+            + String(repeating: "次の段落\n", count: 300) + "First "
+        let provider = ScriptedAnswer(opening: opening)
+        let library = ChatLibrary(store: nil)
+        let controller = PanelController(
+            library: library, provider: provider, shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        let chat = library.newChat(in: .temporary(UUID()))
+        let screen = try #require(NSScreen.main)
+        let reply = try #require(chat.send(Question("説明して"), via: provider))
+        defer { chat.stop(); controller.hide(restore: false) }
+        await provider.waitForFirst()
+        controller.open(chat, screen: screen)
+        controller.perform(.pin)
+        let transcript = controller.pane.transcript
+        controller.pane.layoutSubtreeIfNeeded()
+        let scroll = try #require(transcript.subviews.compactMap { $0 as? NSScrollView }.first)
+        let text = try #require(scroll.documentView as? NSTextView)
+        let selection = (text.string as NSString).range(of: "ここを読む")
+        try #require(selection.location != NSNotFound)
+        text.setSelectedRange(selection)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 80))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let before = scroll.documentVisibleRect
+        try #require(before.minY > 0 && before.maxY < text.bounds.maxY - 100)
+        let visible = text.string
+        controller.hide(restore: false)
+        await provider.finish()
+        await reply.value
+        #expect(!controller.visible && text.string == visible)
+
+        controller.open(chat, screen: screen)
+        controller.pane.layoutSubtreeIfNeeded()
+        #expect(controller.pinned && controller.visible)
+        #expect(text.string == "説明して\n" + opening + "and last.\n\n" + String(repeating: "回答\n", count: 40))
+        #expect(text.selectedRange() == selection)
+        #expect(abs(scroll.documentVisibleRect.minY - before.minY) < 1)
     }
 
     @Test func reopeningPreservesAnUnsentSelectionButANewChatHasNoUndoHistory() throws {
