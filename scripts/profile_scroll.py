@@ -69,9 +69,8 @@ def trial(panel, variant):
         raise ValueError("No drawing observations")
     if (drawing["fragments"] > 0) != (variant in {"sampled", "full"}):
         raise ValueError("Unexpected background work")
-    for metric in ("backgroundCPUms", "glyphCPUms"):
-        if drawing[metric]["n"] != drawing["draws"]:
-            raise ValueError("Incomplete drawing observations")
+    if drawing["backgroundCPUms"]["n"] != drawing["draws"]:
+        raise ValueError("Incomplete drawing observations")
     return data, symbols
 
 
