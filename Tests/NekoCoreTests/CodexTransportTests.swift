@@ -19,6 +19,17 @@ struct CodexFixture {
     func remove() { try? FileManager.default.removeItem(at: folder) }
 }
 
+@Test func codexKeepsItsOwnProfileAndCanFindTheLoginKeychain() throws {
+    let fixture = try CodexFixture("echo")
+    defer { fixture.remove() }
+    let environment = fixture.profile.environment(for: fixture.executable)
+    #expect(environment["CODEX_HOME"] == fixture.profile.home.path)
+    #expect(environment["HOME"] == FileManager.default.homeDirectoryForCurrentUser.path)
+    #expect(environment["HOME"] != environment["CODEX_HOME"])
+    #expect(Set(environment.keys) == ["HOME", "CODEX_HOME", "PATH", "LANG"])
+    #expect(CodexProfile.arguments.contains("cli_auth_credentials_store=\"keyring\""))
+}
+
 @Test func largeWritesRetainOrderAcrossPipeReads() async throws {
     let fixture = try CodexFixture("echo")
     defer { fixture.remove() }
