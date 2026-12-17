@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 
+SERVER_MODES = {"with-codex", "combined"}
+
+
 class Process(NamedTuple):
     parent: int
     rss: int
@@ -81,7 +84,7 @@ def profile(pid, mode, codex, seconds):
         raise RuntimeError("Process identity or CPU counters changed")
     server = {i for i in tree - {pid} if "codex" in after[i].name.lower() or
               (codex and after[i].name == codex.name)}
-    if (mode == "with-codex" and len(server) != 1) or (mode != "with-codex" and server):
+    if len(server) != int(mode in SERVER_MODES):
         raise RuntimeError("Unexpected server count. Pass the native Codex executable")
     groups = {"app": {pid}, "tree": tree}
     if server:
@@ -101,7 +104,7 @@ def trial(mode, args):
     with tempfile.TemporaryDirectory() as folder:
         marker = Path(folder).resolve() / "ready.json"
         command = [args.app, "--measure-" + mode, marker]
-        if mode == "with-codex":
+        if mode in SERVER_MODES:
             command.append(args.codex)
         start = time.monotonic()
         process = subprocess.Popen(command, stdout=subprocess.DEVNULL, start_new_session=True)
@@ -116,10 +119,14 @@ def trial(mode, args):
             data = json.loads(marker.read_text())
             if data["ready"] is not True or data["pid"] != process.pid or data["footprintBytes"] <= 0:
                 raise RuntimeError(f"{mode} produced an invalid readiness marker")
-            if mode == "after-stream" and data["streamedCharacters"] < 100_000:
+            if mode in {"after-stream", "combined"} and data["streamedCharacters"] < 100_000:
                 raise RuntimeError("Incomplete synthetic stream")
             time.sleep(args.settle)
             metrics = profile(process.pid, mode, args.codex, args.seconds)
+            if mode in {"first-frame", "preloaded-frame"}:
+                if type(data["firstFrameMs"]) not in (float, int) or not 0 < data["firstFrameMs"] <= ready_ms:
+                    raise RuntimeError("Missing or invalid first invocation")
+                metrics["first_invoke_to_flush_ms"] = data["firstFrameMs"]
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -147,6 +154,7 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("--codex", type=Path, help="Also measure with the specified native server binary")
     parser.add_argument("--after-stream", action="store_true", help="Also render a synthetic answer and hide")
+    parser.add_argument("--compare-preload", action="store_true", help="Compare eager loading and a cold first panel")
     parser.add_argument("--runs", type=int, default=11, help="Fresh processes per mode")
     parser.add_argument("--settle", type=float, default=2, help="Seconds between readiness and measurement")
     parser.add_argument("--seconds", type=float, default=10, help="Idle time per process")
@@ -158,11 +166,15 @@ def main():
         parser.error("Use positive runs and seconds, and nonnegative settle time")
     args.app = args.app.resolve(strict=True)
     modes = ["idle"]
+    if args.compare_preload:
+        modes.extend(["preloaded", "first-frame", "preloaded-frame"])
     if args.codex:
         args.codex = args.codex.resolve(strict=True)
         modes.append("with-codex")
     if args.after_stream:
         modes.append("after-stream")
+        if args.codex:
+            modes.append("combined")
     samples, summary = [], {}
     host = {"system": platform.system(), "version": platform.mac_ver()[0] or platform.release(),
             "arch": platform.machine(), "cpus": os.cpu_count(), "initial_load": os.getloadavg()}
