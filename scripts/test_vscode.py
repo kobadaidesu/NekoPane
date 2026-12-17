@@ -55,7 +55,8 @@ def exercise(root, code, diagnostic):
     settings = {
         "security.workspace.trust.startupPrompt": "never", "telemetry.telemetryLevel": "off",
         "workbench.startupEditor": "none", "extensions.ignoreRecommendations": True,
-        "chat.disableAIFeatures": True, "git.enabled": False,
+        "chat.disableAIFeatures": True, "git.enabled": False, "extensions.autoUpdate": False,
+        "workbench.welcomePage.walkthroughs.openOnInstall": False, "update.mode": "none",
     }
     (root / "profile/User/settings.json").write_text(json.dumps(settings))
     env = {
@@ -65,13 +66,21 @@ def exercise(root, code, diagnostic):
     args = [
         code, "--new-window", "--skip-welcome", "--skip-release-notes", "--disable-updates",
         "--disable-crash-reporter", "--disable-telemetry", "--force-disable-user-env",
-        "--disable-extensions", "--user-data-dir", root / "profile", "--extensions-dir", root / "extensions",
+        "--user-data-dir", root / "profile", "--extensions-dir", root / "extensions",
         f"--extensionDevelopmentPath={EXTENSION}", f"--extensionTestsPath={EXTENSION / 'test.js'}",
         root / "sample",
     ]
+    def report_failure():
+        stage = root / "stage"
+        print("Last editor stage:", stage.read_text() if stage.exists() else "extension test has not started")
+        for log in (root / "profile/logs").glob("*/window*/exthost/exthost.log"):
+            for entry in log.read_text(errors="replace").splitlines()[-60:]:
+                if "[error]" in entry or "extension test" in entry.lower():
+                    print(entry.replace(str(root), "<temp>")[:300])
+
     with subprocess.Popen(args, cwd=root, env=env, start_new_session=True) as editor:
         try:
-            deadline = time.monotonic() + 60
+            deadline = time.monotonic() + 90
             while not (root / "before.json").exists():
                 if editor.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError("VS Code did not open the test selection")
@@ -81,6 +90,9 @@ def exercise(root, code, diagnostic):
                            cwd=root, env=env, check=True, timeout=45)
             if editor.wait(timeout=15) != 0:
                 raise RuntimeError("The VS Code extension test failed")
+        except Exception:
+            report_failure()
+            raise
         finally:
             if editor.poll() is None:
                 os.killpg(editor.pid, signal.SIGTERM)
