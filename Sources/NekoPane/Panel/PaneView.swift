@@ -93,6 +93,7 @@ final class PaneView: NSView {
         showsStatus = hasTranscript || pinned
         copy.isEnabled = session.lastAnswer != nil
         retry.isEnabled = !session.busy && hasTranscript
+        retry.set("arrow.clockwise", session.retryLabel)
         switch session.phase {
         case .waiting: hint.stringValue = localized("Thinking…", "考え中…")
         case .streaming: hint.stringValue = ""
@@ -189,4 +190,12 @@ final class PaneView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+}
+
+extension ChatSession {
+    var retryLabel: String {
+        exchanges.last?.question.selection == nil
+            ? localized("Regenerate", "再生成")
+            : localized("Review question and selection…", "質問と選択範囲を確認…")
+    }
 }
