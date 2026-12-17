@@ -6,6 +6,34 @@ We ran the comparisons on 17 December 2026 on GitHub Actions `macos-26`, macOS 2
 
 Times in the tables are **p50 / p95 in milliseconds** unless stated otherwise. Percentiles use the nearest rank. With 10 or 11 observations the p95 is the maximum. The linked TSV files include sample counts, extrema, workflow run numbers and PR head commits. GitHub Actions tests the proposed merge with the base at the time of the run.
 
+## Recheck on the 0.1.0 development build
+
+Three jobs used identical app sources, including the [correction for the last line of a long answer](../Benchmarks/leaks.md#follow-the-revised-document-height). The third used the [packaged revision](Release.md#check-the-distribution-files). The warm, partial and unseen columns end at client submission. The last two columns cover 120 scroll steps on the main thread.
+
+| Revision and warm sample | Empty panel | Over 50 ms | Partial, 21 reopens | Unseen, 10 reopens | Scroll CPU | Over 8.33 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [5ea9241 · 200 calls](https://github.com/kobadaidesu/NekoPane/actions/runs/50059447924) | 8.05 / 18.13 | 0 | 29.24 / 47.28 | 64.33 / 90.51 | 7.42 / 12.27 | 41 |
+| [9ca9c47 · 200 calls](https://github.com/kobadaidesu/NekoPane/actions/runs/50060825780) | 13.62 / 33.01 | 6 | 32.47 / 47.77 | 78.71 / 144.76 | 6.83 / 9.31 | 24 |
+| [3385609 · 200 calls](https://github.com/kobadaidesu/NekoPane/actions/runs/50062218550) | 11.13 / 23.52 | 2 | 35.61 / 50.89 | 83.45 / 115.24 | 8.03 / 14.07 | 55 |
+
+Across these [600 warm invocations](measurements/panel.tsv), eight submissions exceeded 50 ms. Three of 63 partial reopens crossed that threshold when only the last 2,720 characters arrived while hidden. All 30 reopens exceeded it when all 100,000 characters arrived while hidden. Both replay tests return to the same session with the question already present.
+
+The [scroll callbacks](measurements/scroll.tsv) ran at 57.15, 60.07 and 42.36 per second respectively. The last job had a 195.45 ms maximum callback gap. The main thread used at most 17.36 ms of CPU in any interval in that trial. Time off the CPU accounts for most of the longest gap. The display-link counters cannot identify its cause.
+
+### Idle cost after the same answer
+
+The [repeat study](https://github.com/kobadaidesu/NekoPane/actions/runs/50060918367) on `9ca9c47` started 11 fresh apps per mode. It waited eight seconds, then sampled about 20 seconds with the [Darwin sampler](../Benchmarks/IdleUsage.swift). Each cell is p50 / p95. The answer came from a local script. In the last three rows the same trials included a real, signed-out Codex 0.178.0 child after initialization.
+
+| Process or mode | CPU (% of one core) | Ending footprint (MB) |
+| --- | ---: | ---: |
+| Menu only | 0.114 / 0.165 | 10.50 / 10.54 |
+| Hidden answer without Codex | 0.186 / 0.255 | 30.72 / 31.89 |
+| Hidden answer with Codex, UI only | 0.139 / 0.175 | 31.25 / 31.84 |
+| Codex only, same trials | 0.179 / 0.300 | 20.92 / 21.15 |
+| Both processes, summed within each trial | **0.268 / 0.395** | **52.24 / 52.83** |
+
+In the [33 launches](measurements/steady-repeat.tsv), all UI samples and all 11 combined samples stayed below 0.5% CPU. The largest gap between the two process reads was 0.050 ms. Neither process provided a usable energy delta. The UI stayed under 50 MB of physical footprint. The two processes together exceeded 50 MB. The [process snapshots](#resident-cost-and-first-use) give separate RSS and early-startup figures.
+
 ## From invocation to a usable editor
 
 The [panel probe](../Sources/NekoPane/Diagnostics/PanelPerformance.swift) starts the clock at `invoke()`. A warm trial uses the same empty temporary chat, hides the panel between calls and discards five warm-ups. The key-editor milestone requires a visible key panel with its editor first responder. Submission includes layout, `displayIfNeeded` and `CATransaction.flush()`. It omits the OS hotkey path and physical scanout.
