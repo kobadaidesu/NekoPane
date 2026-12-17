@@ -5,8 +5,8 @@ const vscode = require("vscode");
 
 const source = fs.readFileSync(path.join(__dirname, "main.go"), "utf8");
 
-async function waitFor(reason, ready) {
-    const deadline = Date.now() + 30000;
+async function waitFor(reason, ready, timeoutMs = 30000) {
+    const deadline = Date.now() + timeoutMs;
     while (!ready()) {
         if (Date.now() >= deadline) throw new Error(reason);
         await delay(20);
@@ -60,6 +60,8 @@ exports.run = async function () {
     await waitFor("Selection was not applied", () =>
         editor.selection.anchor.isEqual(range.start) && editor.selection.active.isEqual(range.end));
     await snapshot("before");
+    stage("waiting for editor probe");
+    await waitFor("Editor probe did not start", () => fs.existsSync(path.join(root, "probe-ready")), 45000);
     stage("waiting for Escape");
     await waitFor("Escape did not hide the panel", () => fs.existsSync(path.join(root, "hidden")));
     await snapshot("after");
