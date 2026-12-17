@@ -1,0 +1,49 @@
+# Verifying the editor round trip
+
+The release question is whether someone can ask about selected Go code and get back to the same editing position. [The macOS run](https://github.com/kobadaidesu/NekoPane/actions/runs/50043311682) used VS Code 1.151.0 in Restricted Mode, Apple’s window server and Codex CLI 0.178.0. A temporary provider supplied the account response and model text. No ChatGPT subscription participated.
+
+## What the test observed
+
+1. The [test extension](../scripts/vscode/test.js) opened a disposable Go file and selected `defer`. Its zero-based anchor and active positions were `[5, 4]` and `[5, 9]`. The file was clean.
+2. The [panel probe](../Sources/NekoPane/Diagnostics/EditorProbe.swift) posted Option-Space through Core Graphics. The registered global shortcut opened a 64-point panel in the VS Code conversation. The composer was first responder. The plain shortcut attached nothing.
+3. The probe inserted a Japanese question and sent Return to the panel. The production Swift client started the real App Server. The [local provider](../scripts/test_vscode.py) released 11 chunks, waiting for the session to acknowledge each chunk. The first phrase reached the growing transcript during generation.
+4. The 400-point answer included the Go code, its copyable range and the output `C → B → A`. The follow-up used the same thread. The second request contained the question, complete first answer and follow-up exactly once. No app identifier, fixture path or tool appeared in either request.
+5. Panel-local Escape restored editor focus. A second system Option-Space restored both exchanges. VS Code reported the same selection and clean document at each checkpoint. After the second dismissal, a Left Arrow reached the editor and collapsed the selection while NekoPane was still running. The server then exited cleanly.
+
+The test inserts text directly into the native view and dispatches Return and Escape locally. It observes the effects in both processes. Check `panel.hotKeyEvents` and `leftArrowReachedGoEditor` in `editor.json`. On a desktop without event-posting permission the probe can invoke the controller directly and skips the final arrow. That path cannot verify a system shortcut.
+
+## Other failure modes
+
+| Risk | Evidence and limits |
+| --- | --- |
+| Focus changes in full screen | The [second process](../Sources/NekoPane/Diagnostics/FullScreenProbe.swift) kept its full-screen document, display and active Space. Its selection stayed at UTF-16 range `[13, 5]`. Accessibility was denied and the pasteboard change count stayed fixed. |
+| Reading a protected field | [Policy tests](../Tests/NekoCoreTests/SelectionTests.swift) reject secure input and password roles before invoking the selection callback. Inspect the synthetic [attachment](design/attachment.png) and [review](design/review.png) separately. |
+| Shortcut collision or composition | [Keyboard tests](../Tests/NekoPaneTests/ShortcutTests.swift) cover an occupied global key, persistence, both languages and marked text. [Panel tests](../Tests/NekoPaneTests/PanelTests.swift) exercise marked text during refresh, keyboard routing and hiding a running answer. |
+| Late results and mixed contexts | [Session tests](../Tests/NekoCoreTests/ChatSessionTests.swift) exercise changes of app, draft history, deletion and interruption. [SQLite tests](../Tests/NekoCoreTests/HistoryTests.swift) reopen stored turns under their original scope. |
+| App Server crash or lost transport | [Client tests](../Tests/NekoCoreTests/CodexClientTests.swift) cover reordered notifications, cancellation before and after submission, timeouts, large streams, process death without automatic replay and malformed data. The [protocol probe](codex-probe.md) checks both real transports. |
+| Incomplete Markdown or clipped replies | [Parser tests](../Tests/NekoCoreTests/MarkdownTests.swift) compare final and incremental text. [TextKit tests](../Tests/NekoPaneTests/TranscriptTests.swift) check selection, code ranges, color contrast and scrolling. [Performance results](Benchmarks.md) cover 100,000 characters, interrupted rendering and 2,000 warm invocations. |
+| Shipping the wrong binary | [Distribution](Release.md) verifies both slices, checksums, the mounted image, a fresh database and an actual launch. Diagnostic commands use a separate build. |
+
+## Checks that still need a person or a different Mac
+
+- On a supported ChatGPT plan, sign in through the official browser page. Ask a short question, interrupt another and verify that reopening a saved turn works after restarting the app. Check Keychain behavior and sign out when finished. Never include credentials or a real conversation in a test report.
+- With the Japanese input source, enter a conversion candidate during a reply. The first Return should commit it, and Escape should dismiss candidates before closing the panel. With an open palette, Escape should return to the composer.
+- On two displays with different scales, switch Spaces, drag and resize the panel, move the pointer and invoke again. Disconnect the external display. Keep the editor, pet and footer on screen. [Geometry tests](../Tests/NekoCoreTests/PanelPlacementTests.swift) exercise synthetic rectangles.
+- After explicitly granting Accessibility on a test account, try selected nonsensitive text in each target app, review or remove it and verify the pasteboard remains intact. Test a protected field with invented data. An app may decline to expose its selection. NekoPane leaves the source document unchanged.
+- Inspect glass and blur on a real desktop in both appearances. Test Reduce Motion, Increase Contrast and VoiceOver. Use a physical ProMotion display for scanout and Instruments for energy. A display-link callback alone cannot certify 120 fps.
+
+## Development decisions
+
+The [phase log](decisions.tsv) records individual choices. We used [pstack’s poteto-mode](https://github.com/cursor/plugins/tree/21fd23b108e61ccfbc99f48a07a3168dbec8e052/pstack/skills/poteto-mode) during development. Independent Codex agents reviewed changes and ran controls in isolated checkouts. Pull request notes distinguish those reviews from native CI.
+
+| Principle | Decision |
+| --- | --- |
+| Experience First | Escape hides the panel while the answer keeps arriving. Stop is a separate action. |
+| Foundational Thinking | Give the panel, conversation and child process independent lifetimes. |
+| Model the Domain | Represent saved scopes, temporary chats and turn phases explicitly. |
+| Separate Before Serializing Shared State | Give parallel experiments independent checkouts, temporary homes and databases. |
+| Sequence Work into Verifiable Units | Prove the protocol, editor focus and local responses separately, then combine them in the editor run. |
+| Test Behavior, Not Implementation | Require the editor to receive a real navigation key after dismissal. |
+| Prove It Works | Open the packaged ZIP on Intel as well as the Apple silicon build host. |
+| Fix Root Causes | Count layout fragments visited by the code background, then constrain its painting to the viewport. |
+| Explain the Number | Report the UI footprint, process-tree RSS, CPU interval and timing boundary separately. |
