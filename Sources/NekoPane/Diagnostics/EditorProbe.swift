@@ -25,8 +25,13 @@ enum EditorProbe {
     private static func visitContextApp(in root: URL, id: String, controller: PanelController,
                                         original: ChatSession) async throws -> ChatSession {
         let url = root.appendingPathComponent("Context.app", isDirectory: true)
-        guard id.hasPrefix("org.nekopane.tests.Context."), Bundle(url: url)?.bundleIdentifier == id,
-              url.resolvingSymlinksInPath().path == url.path else { throw Failure("Missing context app fixture") }
+        let fixture = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard fixture.isDirectory == true, fixture.isSymbolicLink == false else {
+            throw Failure("Expected a local context app directory")
+        }
+        guard id.hasPrefix("org.nekopane.tests.Context."), Bundle(url: url)?.bundleIdentifier == id else {
+            throw Failure("Unexpected fixture bundle identifier")
+        }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         config.createsNewApplicationInstance = true
@@ -42,7 +47,7 @@ enum EditorProbe {
         try await wait("The context window did not acquire focus") {
             frontmost() && FileManager.default.fileExists(atPath: root.appendingPathComponent("context-ready").path)
         }
-        guard helper.bundleIdentifier == id, helper.bundleURL?.resolvingSymlinksInPath().path == url.path
+        guard helper.bundleIdentifier == id, helper.bundleURL?.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
         else { throw Failure("Unexpected context app") }
 
         controller.invoke()
