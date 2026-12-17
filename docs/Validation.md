@@ -26,6 +26,12 @@ We reproduced a second timing problem with [a queued delete and a disposable dat
 
 For [the follow-up check](https://github.com/kobadaidesu/NekoPane/pull/44), a second SQLite connection held an exclusive lock during deletion. A local Swift harness used the controller methods with stand-ins for AppKit. The previous code opened the requested global conversation in 0 of 10 successful deletes. With the fix it opened the expected conversation in all ten attempts and in ten more with a forced storage failure, on both Swift 6.2.4 and 6.4.4.
 
+## Reach the relevant settings
+
+The [Mac setup test](https://github.com/kobadaidesu/NekoPane/actions/runs/50053436706) first requested General with Command-comma. It then sent a temporary question to a client without an executable. From that error, both the Settings button and Command-comma requested the ChatGPT tab. The in-memory session still contained just the original question. No browser login or child process started.
+
+The [four settings captures](design/README.md#settings) show a separate run with the actual window. The diagnostic checked that Settings became key. The packaged smoke test checks that the operating system sees the new window and the floating panel disappears.
+
 ## Other failure modes
 
 | Risk | Evidence and limits |
