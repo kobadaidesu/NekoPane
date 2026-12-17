@@ -1,0 +1,49 @@
+name: Benchmarks
+
+on:
+  pull_request:
+    paths:
+      - 'Benchmarks/Interop/**'
+      - 'Benchmarks/Markdown.swift'
+      - 'Benchmarks/markdown.sh'
+      - 'scripts/probe_codex.py'
+      - '.github/workflows/benchmarks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: scripts/ci-codex.sh
+      - name: Record the host and install the comparison client
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n hw.logicalcpu
+          xcodebuild -version
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --disable-pip-version-check websockets==16.0
+      - name: Compare full and incremental Markdown
+        run: Benchmarks/markdown.sh 21
+      - name: Compare Swift and Rust JSON decoding
+        run: |
+          bash Benchmarks/Interop/run.sh
+          .build/interop/bench --profile
+      - name: Compare stdio and WebSocket over a Unix socket
+        env:
+          TMPDIR: /tmp
+        run: .venv/bin/python scripts/probe_codex.py --compare --runs 31
