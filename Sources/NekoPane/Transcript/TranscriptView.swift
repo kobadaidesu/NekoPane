@@ -4,7 +4,7 @@ import NekoCore
 @MainActor
 final class TranscriptView: NSView, NSTextViewDelegate {
     private let scroll = NSScrollView()
-    private let text = TranscriptTextView(usingTextLayoutManager: true)
+    private let text = NSTextView(usingTextLayoutManager: true)
     private var stream = MarkdownStream()
     private var answerStart = 0
     private var previewStart = 0
@@ -118,11 +118,13 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         changingLayout = true
         defer { changingLayout = false }
         super.layout()
+        needsDisplay = true
         guard follow, bounds.height > 0, let count = text.textStorage?.length, count > 0 else { return }
         text.scrollRangeToVisible(NSRange(location: count, length: 0))
     }
 
     @objc private func scrolled() {
+        needsDisplay = true
         guard !changingLayout else { return }
         follow = text.bounds.maxY - scroll.documentVisibleRect.maxY <= 8
     }
@@ -155,6 +157,7 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         defer { changingLayout = false }
         let range = NSRange(location: offset, length: storage.length - offset)
         storage.replaceCharacters(in: range, with: content)
+        needsDisplay = true
         if follow {
             needsLayout = true
         } else if scroll.contentView.bounds.origin != origin {
@@ -189,55 +192,54 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         }
         return true
     }
-}
 
-@MainActor
-private final class TranscriptTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
         #if NEKOPANE_DIAGNOSTICS
         if let sampler = ScrollProfile.active {
-            sampler.measure({ self.background(in: dirtyRect) }, { super.draw(dirtyRect) })
+            sampler.measure { self.drawCodeBlocks() }
             return
         }
         #endif
-        background(in: dirtyRect)
-        super.draw(dirtyRect)
+        drawCodeBlocks()
     }
 
-    private func background(in dirtyRect: NSRect) {
-        if let manager = textLayoutManager, let range = manager.textViewportLayoutController.viewportRange {
-            drawCodeBlocks(manager, start: range.location, clip: dirtyRect)
-        }
-    }
-
-    private func drawCodeBlocks(_ manager: NSTextLayoutManager, start: any NSTextLocation, clip: NSRect) {
-        let origin = textContainerOrigin
-        let width = max(1, bounds.width - 2 * origin.x)
+    // A document tile's dirty rect may cover thousands of offscreen paragraphs.
+    // Paint in the fixed viewport, independent of TextKit’s tile cache.
+    private func drawCodeBlocks() {
+        let visible = scroll.documentVisibleRect
+        guard visible.height > 0, let manager = text.textLayoutManager,
+              let range = manager.textViewportLayoutController.viewportRange else { return }
+        let origin = text.textContainerOrigin
+        let clip = visible.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: 0, dy: -12)
+        let point = CGPoint(x: clip.midX, y: max(0, clip.minY))
+        let start = manager.textLayoutFragment(for: point)?.rangeInElement.location ?? range.location
+        let width = max(1, text.bounds.width - 2 * origin.x)
         var block = CGRect.null
         var active: String?
         func fill() {
             guard !block.isNull else { return }
+            let rect = convert(block.offsetBy(dx: origin.x, dy: origin.y), from: text)
             NSColor.labelColor.withAlphaComponent(0.055).setFill()
-            NSBezierPath(roundedRect: block.insetBy(dx: 0, dy: -3), xRadius: 8, yRadius: 8).fill()
+            NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: -3), xRadius: 8, yRadius: 8).fill()
             block = .null
         }
         _ = manager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
             #if NEKOPANE_DIAGNOSTICS
             ScrollProfile.active?.fragments += 1
             #endif
-            let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
-            if frame.minY > clip.maxY + 12 { return false }
-            guard let paragraph = fragment.textElement as? NSTextParagraph else { return true }
+            guard fragment.rangeInElement.location.compare(range.endLocation) == .orderedAscending else { return false }
+            let frame = fragment.layoutFragmentFrame
+            if frame.minY > clip.maxY { return false }
+            guard frame.maxY >= clip.minY, let paragraph = fragment.textElement as? NSTextParagraph else { return true }
             let line = paragraph.attributedString
-            let group =
-                line.length == 0
-                ? nil : line.attribute(TranscriptStyle.codeGroup, at: 0, effectiveRange: nil) as? String
+            let group = line.length == 0 ? nil : line.attribute(TranscriptStyle.codeGroup, at: 0, effectiveRange: nil) as? String
             if group != active {
                 fill()
                 active = group
             }
             if group != nil {
-                block = block.union(CGRect(x: origin.x, y: frame.minY, width: width, height: frame.height))
+                block = block.union(CGRect(x: 0, y: frame.minY, width: width, height: frame.height))
             }
             return true
         }
