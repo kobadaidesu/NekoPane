@@ -14,9 +14,10 @@ func waitFor(_ condition: () -> Bool) -> Bool {
     return true
 }
 
-func panelOnScreen(_ pid: pid_t) -> Bool {
+@MainActor
+func panelOnScreen(_ pid: pid_t) -> Bool? {
     let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-    guard let windows = entries as? [[String: Any]] else { return false }
+    guard let windows = entries as? [[String: Any]], !windows.isEmpty else { return nil }
     return windows.contains { entry in
         guard entry[kCGWindowOwnerPID as String] as? Int32 == pid,
               entry[kCGWindowLayer as String] as? Int == NSWindow.Level.floating.rawValue,
@@ -60,11 +61,11 @@ if CGPreflightPostEventAccess() {
     // The history store opens before the main thread registers global shortcuts.
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
     let pid = process.processIdentifier
-    guard process.isRunning, !panelOnScreen(pid) else { throw SmokeFailure.hotKeyFailed }
+    guard process.isRunning, panelOnScreen(pid) == false else { throw SmokeFailure.hotKeyFailed }
     try press(49, flags: .maskAlternate)
-    guard waitFor({ panelOnScreen(pid) }) else { throw SmokeFailure.hotKeyFailed }
+    guard waitFor({ panelOnScreen(pid) == true }) else { throw SmokeFailure.hotKeyFailed }
     try press(53, flags: [], process: pid)
-    guard waitFor({ !panelOnScreen(pid) }), process.isRunning else { throw SmokeFailure.escapeFailed }
+    guard waitFor({ panelOnScreen(pid) == false }), process.isRunning else { throw SmokeFailure.escapeFailed }
     print("The packaged app appeared on Option-Space and hid on Escape.")
 } else {
     print("Event posting unavailable. Packaged hotkey check skipped.")
