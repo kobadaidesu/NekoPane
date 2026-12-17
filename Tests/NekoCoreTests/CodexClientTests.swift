@@ -342,3 +342,11 @@ func rejectsInstructionsAtStartupAndDuringAnExistingSession(file: String) async 
         #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent("sent").path))
     }
 }
+
+@Test func missingCLILeavesTheProfileUntouched() async throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let client = CodexClient(executable: nil, home: home)
+    await #expect(throws: ChatFailure.unavailable) { _ = try await client.isSignedIn() }
+    #expect(await !client.isRunning)
+    #expect(!FileManager.default.fileExists(atPath: home.path))
+}

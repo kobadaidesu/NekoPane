@@ -9,6 +9,10 @@ public final class ChatLibrary {
         cached.values.contains { $0.context.savedScope == nil && $0.threadID != nil }
     }
 
+    public func checkServerChange() throws {
+        guard !hasActiveTurns, !hasTemporaryThread else { throw ChatFailure.busy }
+    }
+
     private let store: HistoryStore?
     private var selected: [ChatContext: UUID] = [:]
     private var cached: [UUID: ChatSession] = [:]
