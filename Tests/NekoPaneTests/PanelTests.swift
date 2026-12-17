@@ -97,4 +97,54 @@ struct PanelTests {
         #expect(panel.firstResponder === editor)
         #expect(chat.exchanges.count == 2)
     }
+
+    @Test func reopeningPreservesAnUnsentSelectionButANewChatHasNoUndoHistory() throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let library = ChatLibrary(store: nil)
+        let panel = PanelController(library: library, provider: ScriptedAnswer(),
+                                    shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        let session = library.newChat(in: .saved(.global))
+        let screen = try #require(NSScreen.main)
+        panel.open(session, screen: screen)
+        defer { panel.hide() }
+        let editor = panel.pane.composer.editor
+        editor.insertText("Go の defer について", replacementRange: editor.selectedRange())
+        let selection = NSRange(location: 5, length: 5)
+        editor.setSelectedRange(selection)
+        panel.hide()
+        panel.open(session, screen: screen)
+        #expect(editor.selectedRange() == selection)
+        #expect(editor.string == session.draft)
+        panel.perform(.newChat)
+        #expect(editor.string.isEmpty)
+        #expect(editor.undoManager?.canUndo != true)
+        #expect(session.draft.contains("defer"))
+    }
+
+    @Test func compositionStaysInTheDraftWhenThePanelRefreshes() throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let library = ChatLibrary(store: nil)
+        let panel = PanelController(library: library, provider: ScriptedAnswer(),
+                                    shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        let chat = library.newChat(in: .saved(.global))
+        panel.open(chat, screen: try #require(NSScreen.main))
+        defer { panel.hide() }
+        let editor = panel.pane.composer.editor
+        editor.setMarkedText("へんかん", selectedRange: NSRange(location: 0, length: 4),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        try #require(editor.hasMarkedText())
+        panel.show(chat)
+        panel.perform(.send)
+        #expect(editor.hasMarkedText())
+        #expect(editor.string == "へんかん")
+        #expect(chat.exchanges.isEmpty)
+        #expect(panel.visible)
+        editor.unmarkText()
+    }
 }

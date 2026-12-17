@@ -9,6 +9,7 @@ final class SymbolButton: NSButton {
     var invoke: (() -> Void)?
     private let points: CGFloat
     private var hover: NSTrackingArea?
+    private var currentSymbol = ""
 
     init(_ symbol: String, _ label: String, size: CGFloat = 14) {
         points = size
@@ -28,6 +29,8 @@ final class SymbolButton: NSButton {
     }
 
     func set(_ symbol: String, _ label: String) {
+        guard currentSymbol != symbol || toolTip != label else { return }
+        currentSymbol = symbol
         let config = NSImage.SymbolConfiguration(pointSize: points, weight: .medium)
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
             .withSymbolConfiguration(config)
@@ -103,7 +106,7 @@ final class Composer: NSView, NSTextViewDelegate {
         editor.delegate = self
         editor.setAccessibilityLabel(localized("Message", "質問"))
         scroll.documentView = editor
-        placeholder.textColor = .placeholderTextColor
+        placeholder.textColor = .secondaryLabelColor
         placeholder.setAccessibilityElement(false)
         addSubview(scroll)
         addSubview(placeholder)
@@ -134,7 +137,7 @@ final class Composer: NSView, NSTextViewDelegate {
 
     func load(_ value: String) {
         editor.breakUndoCoalescing()
-        editor.undoManager?.removeAllActions(withTarget: editor)
+        editor.undoManager?.removeAllActions()
         editor.string = value
         editor.setSelectedRange(NSRange(location: value.utf16.count, length: 0))
         refresh()
