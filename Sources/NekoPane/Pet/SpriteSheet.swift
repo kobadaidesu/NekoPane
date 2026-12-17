@@ -44,7 +44,7 @@ struct SpriteSheet: Sendable {
         let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
               image.width == width, image.height == height else { throw Failure.invalidPNG }
-        if let destination { try data.write(to: destination, options: .atomic) }
+        if let destination { try data.write(to: destination, options: .withoutOverwriting) }
         self.image = image
         self.layout = layout
     }

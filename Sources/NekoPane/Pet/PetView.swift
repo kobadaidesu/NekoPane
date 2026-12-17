@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import NekoCore
 import QuartzCore
 
@@ -46,14 +47,25 @@ final class PetView: NSView {
     func setSpriteSheet(_ url: URL?, persistingTo destination: URL? = nil) async throws {
         let currentID = UUID()
         importID = currentID
+        try Task.checkCancellation()
+        let staging = url == nil ? nil : destination?.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        var committed = false
+        defer {
+            if let staging, !committed { try? FileManager.default.removeItem(at: staging) }
+        }
         var sheet: SpriteSheet?
         if let url {
             sheet = try await Task.detached(priority: .userInitiated) {
-                try SpriteSheet(url: url, persistingTo: destination)
+                try SpriteSheet(url: url, persistingTo: staging)
             }.value
         }
         try Task.checkCancellation()
         guard importID == currentID else { throw CancellationError() }
+        if let staging, let destination {
+            // Only the current import may atomically replace the last known-good sheet.
+            guard rename(staging.path, destination.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            committed = true
+        }
         spriteSheet = sheet
         artwork = nil
         render()

@@ -75,6 +75,12 @@ struct PetViewTests {
         let lastRow = try pixels(of: pet)
         #expect(lastRow[2] > lastRow[0])
 
+        let cancelled = Task { @MainActor in
+            try await pet.setSpriteSheet(url, persistingTo: saved)
+        }
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        #expect(try Data(contentsOf: saved) == original)
         try Data("not an image".utf8).write(to: url, options: .atomic)
         do {
             try await pet.setSpriteSheet(url, persistingTo: saved)

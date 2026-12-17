@@ -6,6 +6,7 @@ final class PetHost {
     private let defaults: UserDefaults
     private let sheetURL: URL
     private let pet = PetView(frame: .zero)
+    private var restoration: Task<Void, Never>?
     private let window = NSPanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     var custom: Bool { defaults.bool(forKey: "customPet") }
@@ -30,8 +31,11 @@ final class PetHost {
         set {
             guard enabled != newValue else { return }
             defaults.set(newValue, forKey: "pet")
-            if !newValue { pet.unload() }
-            else if custom, !pet.hasCustomSheet { restore() }
+            if !newValue {
+                restoration?.cancel()
+                restoration = nil
+                pet.unload()
+            } else if custom, !pet.hasCustomSheet { restore() }
         }
     }
 
@@ -52,14 +56,18 @@ final class PetHost {
 
     func restore() {
         guard enabled, custom else { return }
-        Task {
+        restoration?.cancel()
+        restoration = Task { [weak self] in
+            guard let self, enabled, custom, !Task.isCancelled else { return }
             do { try await pet.setSpriteSheet(sheetURL) }
             catch is CancellationError { return }
-            catch { defaults.set(false, forKey: "customPet") }
+            catch { if !Task.isCancelled { defaults.set(false, forKey: "customPet") } }
         }
     }
 
     func importSheet(_ url: URL?) async throws {
+        restoration?.cancel()
+        restoration = nil
         try await pet.setSpriteSheet(url, persistingTo: sheetURL)
         defaults.set(url != nil, forKey: "customPet")
         enabled = true

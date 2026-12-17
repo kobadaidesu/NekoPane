@@ -328,6 +328,7 @@ private struct Preferences: View {
             }
         }
         .formStyle(.grouped)
+        .disabled(options.busy)
         .onChange(of: options.petEnabled) { options.updatePet() }
         .onChange(of: options.petOnDesktop) { options.updatePet() }
         .onChange(of: options.petWidth) { options.updatePet() }
