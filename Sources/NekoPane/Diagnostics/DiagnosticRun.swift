@@ -72,6 +72,7 @@ enum DiagnosticRun {
         app.controller.shortcuts.unregisterGlobal()
         app.controller.hide(restore: false)
         await app.cli.shutdown()
+        app.defaults.removePersistentDomain(forName: "NekoPane.Tests." + app.directory.lastPathComponent)
         try? FileManager.default.removeItem(at: app.directory)
         exit(status)
     }

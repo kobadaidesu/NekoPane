@@ -211,6 +211,7 @@ enum PanelPerformance {
         controller.resize()
         flush(controller.panel)
         var inserts = [Double](), submissions = [Double]()
+        var layout = [Double](), drawing = [Double](), commits = [Double]()
         for (index, chunk) in fixture.chunks.enumerated() {
             autoreleasepool {
                 let start = now()
@@ -218,9 +219,16 @@ enum PanelPerformance {
                 if index == fixture.chunks.count - 1 { view.finish() }
                 let inserted = ms(start)
                 controller.resize()
-                flush(controller.panel)
+                controller.panel.contentView?.layoutSubtreeIfNeeded()
+                let laidOut = ms(start)
+                controller.panel.displayIfNeeded()
+                let drawn = ms(start)
+                CATransaction.flush()
                 let submitted = ms(start)
                 inserts.append(inserted)
+                layout.append(laidOut - inserted)
+                drawing.append(drawn - laidOut)
+                commits.append(submitted - drawn)
                 submissions.append(submitted)
             }
             await Task.yield()
@@ -228,6 +236,7 @@ enum PanelPerformance {
         try verify(controller, fixture: fixture)
         return [
             "appendMs": summary(inserts), "appendResizeFlushMs": summary(submissions),
+            "resizeAndLayoutMs": summary(layout), "displayMs": summary(drawing), "commitMs": summary(commits),
             "chunkCharactersMax": 256, "codeRoundTrip": true, "endMarkerVisible": true,
         ]
     }
@@ -262,16 +271,25 @@ enum PanelPerformance {
         let view = controller.pane.transcript
         let (scroll, _) = try document(view)
         let clip = scroll.contentView
-        var costs = [Double]()
+        var costs = [Double](), move = [Double](), display = [Double](), commit = [Double]()
         for step in 0...120 {
             let y = CGFloat(min(step, 120 - step)) * 48
             let start = now()
             clip.scroll(to: NSPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(clip)
-            flush(controller.panel)
+            controller.panel.contentView?.layoutSubtreeIfNeeded()
+            let moved = ms(start)
+            controller.panel.displayIfNeeded()
+            let drawn = ms(start)
+            CATransaction.flush()
             let elapsed = ms(start)
             guard abs(scroll.documentVisibleRect.minY - y) < 2 else { throw Failure("Scroll did not move to \(y)") }
-            if step > 0 { costs.append(elapsed) }
+            if step > 0 {
+                costs.append(elapsed)
+                move.append(moved)
+                display.append(drawn - moved)
+                commit.append(elapsed - drawn)
+            }
             await Task.yield()
         }
         let start = now()
@@ -279,7 +297,10 @@ enum PanelPerformance {
         flush(controller.panel)
         let jump = ms(start)
         try verify(controller, fixture: fixture)
-        return ["programmatic48ptToFlushMs": summary(costs), "jumpToEndMs": jump]
+        return [
+            "programmatic48ptToFlushMs": summary(costs), "jumpToEndMs": jump,
+            "moveAndLayoutMs": summary(move), "displayMs": summary(display), "commitMs": summary(commit),
+        ]
     }
 }
 #endif

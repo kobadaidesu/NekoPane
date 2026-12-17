@@ -84,7 +84,7 @@ enum ScreenRun {
                 panel.childWindows?.contains { $0.contentView is PetView && $0.isVisible } == true
         }
 
-        let recorder = try Recorder(panel: panel, output: output)
+        let recorder = try Recorder(panel: panel, pane: pane, output: output)
         defer { recorder.backdrop.orderOut(nil) }
         let collapsed = panel.frame.height
         try await recorder.capture("input", hold: 480)
@@ -157,14 +157,16 @@ private final class Recorder {
     }
 
     private let panel: NSWindow
+    private let pane: PaneView
     private let output: URL
     private var frames = [Frame]()
     private var count = 0
     let backdrop: NSWindow
 
-    init(panel: NSWindow, output: URL) throws {
+    init(panel: NSWindow, pane: PaneView, output: URL) throws {
         guard let screen = panel.screen else { throw CaptureError("Missing GUI session") }
         self.panel = panel
+        self.pane = pane
         self.output = output
         try FileManager.default.createDirectory(at: output.appendingPathComponent("frames"),
                                                 withIntermediateDirectories: true)
@@ -208,10 +210,16 @@ private final class Recorder {
         if let shot = try? screenImage(pet: pet), verified(shot, dark: dark) {
             rep = shot
             source = "screencapture -R"
+        } else if let view = try? viewImage(pet: pet, useLayer: false), verified(view, dark: dark) {
+            rep = view
+            source = "PaneView cacheDisplay + pet layer on windowBackgroundColor"
         } else {
-            rep = try viewImage(pet: pet)
-            source = "AppKit cacheDisplay + pet CALayer on opaque windowBackgroundColor"
-            guard verified(rep, dark: dark) else { throw CaptureError("Empty frame at \(name ?? "stream")") }
+            rep = try viewImage(pet: pet, useLayer: true)
+            source = "PaneView and pet layers on windowBackgroundColor"
+            guard verified(rep, dark: dark) else {
+                try save(rep, to: "invalid.png")
+                throw CaptureError("Empty frame at \(name ?? "stream"). Pane \(pane.frame) window \(panel.frame)")
+            }
         }
         let scale = CGFloat(rep.pixelsWide) / region.width
         let file = hold == 0 ? nil : String(format: "frames/%03d.png", count)
@@ -278,7 +286,7 @@ private final class Recorder {
 
     // Preserve real AppKit layout, text, controls and pet artwork when TCC excludes
     // screen capture. WindowServer glass, shadows and live motion are absent here.
-    private func viewImage(pet: NSWindow?) throws -> NSBitmapImageRep {
+    private func viewImage(pet: NSWindow?, useLayer: Bool) throws -> NSBitmapImageRep {
         let region = backdrop.frame
         let scale = backdrop.backingScaleFactor
         guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(region.width * scale),
@@ -294,17 +302,28 @@ private final class Recorder {
         context.setFillColor(backdrop.backgroundColor.cgColor)
         context.fill(region)
         guard panel.isVisible, let root = panel.contentView, let pet else { return image }
-        guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds)
-        else { throw CaptureError("No AppKit view bitmap") }
+        guard pane.window === panel, !pane.bounds.isEmpty else { throw CaptureError("Missing panel content") }
         panel.effectiveAppearance.performAsCurrentDrawingAppearance {
-            root.cacheDisplay(in: root.bounds, to: rep)
             var radius = root.layer?.cornerRadius ?? 0
             #if compiler(>=6.2)
             if #available(macOS 26.0, *), let glass = root as? NSGlassEffectView { radius = glass.cornerRadius }
             #endif
+            context.saveGState()
+            defer { context.restoreGState() }
+            // NSGlassEffectView caches its material mask. Capture its live content separately.
+            let border = NSBezierPath(roundedRect: panel.frame, xRadius: radius, yRadius: radius)
             NSColor.windowBackgroundColor.setFill()
-            NSBezierPath(roundedRect: panel.frame, xRadius: radius, yRadius: radius).fill()
-            _ = rep.draw(in: panel.frame)
+            border.fill()
+            border.addClip()
+            if useLayer, let layer = pane.layer {
+                context.translateBy(x: panel.frame.minX, y: panel.frame.minY)
+                layer.render(in: context)
+            } else if let rep = pane.bitmapImageRepForCachingDisplay(in: pane.bounds) {
+                pane.cacheDisplay(in: pane.bounds, to: rep)
+                let contents = NSImage(size: pane.bounds.size)
+                contents.addRepresentation(rep)
+                contents.draw(in: panel.frame, from: .zero, operation: .sourceOver, fraction: 1)
+            }
         }
         context.translateBy(x: pet.frame.minX, y: pet.frame.minY)
         pet.contentView?.layer?.render(in: context)
@@ -318,19 +337,23 @@ private final class Recorder {
               let edge = image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB),
               abs(edge.blueComponent - backdrop.backgroundColor.blueComponent) < 0.09 else { return false }
         guard panel.isVisible else { return true }
-        // Calico has ginger fur, and both the empty editor and transcript have
-        // contrasting glyphs. Check pixels as well as the transcript model.
-        var ginger = 0, ink = 0
         let scale = CGFloat(width) / backdrop.frame.width
+        let box = panel.frame.insetBy(dx: 16, dy: 10)
+        let body = CGRect(x: (box.minX - backdrop.frame.minX) * scale,
+                          y: (backdrop.frame.maxY - box.maxY) * scale,
+                          width: box.width * scale, height: box.height * scale)
+        var ginger = 0, ink = 0, background = 0
         let step = max(1, Int(2 * scale))
+        let required = pane.transcript.isHidden ? 8 : 80
         for y in stride(from: 0, to: height, by: step) {
             for x in stride(from: 0, to: width, by: step) {
                 guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                if x > width * 2 / 3 && c.redComponent > 0.7 && c.redComponent - c.blueComponent > 0.35 {
-                    ginger += 1
-                }
-                if x < width * 2 / 3 && (dark ? c.greenComponent > 0.6 : c.greenComponent < 0.78) { ink += 1 }
-                if ginger > 8 && ink > 3 { return true }
+                if x > width * 2 / 3 && CGFloat(y) < body.minY &&
+                    c.redComponent > 0.7 && c.redComponent - c.blueComponent > 0.35 { ginger += 1 }
+                guard body.contains(CGPoint(x: x, y: y)), x < width * 2 / 3 else { continue }
+                if dark ? c.greenComponent > 0.46 : c.greenComponent < 0.79 { ink += 1 }
+                if dark ? c.greenComponent < 0.30 : c.greenComponent > 0.84 { background += 1 }
+                if ginger > 8, ink > required, background > 400 { return true }
             }
         }
         return false
