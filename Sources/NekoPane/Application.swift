@@ -28,7 +28,7 @@ public enum NekoPaneApplication {
 final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let arguments: [String]
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var settings: SettingsWindow?
+    private(set) var settings: SettingsWindow?
     private var idleShutdown: Task<Void, Never>?
     private var quitting = false
     private var library: ChatLibrary!
@@ -73,6 +73,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             diagnostics = true
             directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             defaults = UserDefaults(suiteName: "NekoPane.Tests." + directory.lastPathComponent)!
+            if arguments.first == "--screenshots" { defaults.set("", forKey: "codexPath") }
         }
         #endif
         guard let directory else { fatalLaunch(); return }

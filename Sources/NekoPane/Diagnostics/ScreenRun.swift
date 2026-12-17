@@ -62,7 +62,10 @@ enum ScreenRun {
         }
     }
 
-    static func run(_ controller: PanelController, output: URL) async throws {
+    static func run(_ app: NekoDelegate, output: URL) async throws {
+        guard app.diagnostics, app.executable == nil, app.settings == nil, let controller = app.controller else {
+            throw CaptureError("Screen tests require isolated settings without a CLI")
+        }
         let panel = controller.panel
         let pane = controller.pane
         let editor = pane.composer.editor
@@ -156,6 +159,39 @@ enum ScreenRun {
 
         try await verifyActions(controller, after: chat, recorder: recorder, key: key)
         try recorder.finish()
+        recorder.backdrop.orderOut(nil)
+        controller.switchMode(.perApp)
+        try await wait("Default conversation did not reopen") {
+            controller.visible && controller.session?.exchanges.isEmpty == true && panel.firstResponder === editor
+        }
+        try key(43, ",", .command)
+        try await captureSettings(app, output: output)
+    }
+
+    private static func captureSettings(_ app: NekoDelegate, output: URL) async throws {
+        guard !app.controller.visible, let window = app.settings?.window, let view = window.contentView else {
+            throw CaptureError("Command-comma did not replace the panel with Settings")
+        }
+        defer { window.close() }
+        try await wait("Settings did not take focus") { window.isVisible && window.isKeyWindow }
+        let tabs: [(PreferencesTab, String)] = [
+            (.general, "general"), (.account, "account"), (.shortcuts, "shortcuts"), (.pet, "pet")
+        ]
+        var images = Set<Data>()
+        for (tab, name) in tabs {
+            if tab != .general { app.preferences(tab: tab) }
+            try await Task.sleep(for: .milliseconds(400))
+            view.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            guard app.executable == nil, await !app.cli.isRunning, !app.controller.visible, window.isKeyWindow,
+                  let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw CaptureError("Expected the visible settings window with no CLI process")
+            }
+            view.cacheDisplay(in: view.bounds, to: image)
+            guard let png = image.representation(using: .png, properties: [:]),
+                  images.insert(png).inserted else { throw CaptureError("Missing or duplicate settings tab") }
+            try png.write(to: output.appendingPathComponent("settings-\(name).png"), options: .atomic)
+        }
     }
 
     private static func verifyActions(
