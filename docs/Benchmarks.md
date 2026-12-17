@@ -49,7 +49,7 @@ The [native sampler](../Benchmarks/IdleUsage.swift) read the UI process’s Darw
 | Answer hidden after 100,000 characters | 0.133 / 0.215 | 30.97 / 31.95 | 5.76 / 7.69 | 4.76 / 6.07 |
 | Same answer with idle Codex running | 0.155 / 0.202 | 31.20 / 31.62 | 4.84 / 8.04 | 3.79 / 5.94 |
 
-Every [UI sample](measurements/wakeups.tsv) used less than 0.5% of one core. The third row excludes the server’s own work. Platform-idle wakes are a subset of interrupt wakes. Never add the two rates. Neither measures all sources of system activity. None of the samples provided a usable task energy delta. Measure power on a physical Mac before drawing conclusions about battery impact.
+Every [UI sample](measurements/wakeups.tsv) used less than 0.5% of one core. The third row excludes the server’s own work. Platform-idle and interrupt wake counts can overlap. Never add the two rates. Neither measures all sources of system activity. None of the samples provided a usable task energy delta. Measure power on a physical Mac before drawing conclusions about battery impact.
 
 ### Total cost with Codex
 
@@ -72,7 +72,7 @@ For comparison, the following process snapshots cover ten seconds starting two s
 | Menu with Codex | 64.49 / 64.95 | 0.099 / 0.198 | 131.91 / 132.42 | 0.879 / 0.990 |
 | Hidden 100,000-character answer with Codex | 64.57 / 64.80 | 0.099 / 0.199 | 178.59 / 178.73 | 0.891 / 1.431 |
 
-The tree sums RSS and CPU across a stable set of processes in each trial, then takes percentiles. Shared pages can count twice. A normal saved conversation lets its server shut down after 30 idle seconds with the UI closed. A live temporary thread keeps it alive. See the [resource guide](../Benchmarks/resources.md) and [workflow](../.github/workflows/resources.yml) for exact launch and measurement commands.
+The tree sums RSS and CPU across a stable set of processes in each trial, then takes percentiles. Shared pages can count twice. Resource probes keep the server alive during measurement. In ordinary use, a saved conversation lets its server shut down after [30 idle seconds with the UI closed](Validation.md#release-codex-while-keeping-the-conversation). A live temporary thread keeps it alive. See the [resource guide](../Benchmarks/resources.md) and [workflow](../.github/workflows/resources.yml) for exact launch and measurement commands.
 
 ### Repeated warm invocations
 
