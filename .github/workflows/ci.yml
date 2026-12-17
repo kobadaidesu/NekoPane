@@ -5,22 +5,33 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Use macOS 15 on Intel with Xcode 26.3
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-${{ github.event.pull_request.number || github.ref }}
+  group: native-${{ github.event.pull_request.number || github.ref }}-${{ inputs.intel && 'intel' || 'arm' }}
   cancel-in-progress: true
 
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Select the Swift 6.2 toolchain on Intel
+        if: inputs.intel
+        run: |
+          test "$(uname -m)" = x86_64
+          test -d /Applications/Xcode_26.3.app/Contents/Developer
+          echo 'DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer' >> "$GITHUB_ENV"
       - name: Record the build environment
         run: |
           sw_vers
