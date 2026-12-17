@@ -1,0 +1,577 @@
+import AppKit
+import NekoCore
+import OSLog
+import QuartzCore
+
+@MainActor
+final class PanelController: NSObject, NSWindowDelegate {
+    let panel: QuickPanel
+    let pane = PaneView(frame: .zero)
+    let shortcuts: Shortcuts
+    let library: ChatLibrary
+    var provider: any AnswerProvider
+    var showSettings: (() -> Void)?
+    var signIn: (() -> Void)?
+    var didChange: (() -> Void)?
+    var frameChanged: (() -> Void)?
+    var model: String?
+    var petHeight: CGFloat = 0
+    let defaults: UserDefaults
+    private(set) var mode: ChatMode
+    private(set) var pinned = false
+    private var savedFrames: [String: NSRect] = [:]
+    private var manualHeight: CGFloat?
+    private var positioning = false
+    private var invocation = 0
+    private var opening = false
+    private var temporary = ChatContext.temporary(UUID())
+    private var previous: NSRunningApplication?
+    private var sourceID: String?
+    private var placement: PanelPlacement?
+    private var shownSessionID: UUID?
+    private var renderedSessionID: UUID?
+    private var pendingText = ""
+    private var redraw: Task<Void, Never>?
+    private var copied: Task<Void, Never>?
+    private var noticeHandler: (() -> Void)?
+    private let signposter = OSSignposter(subsystem: "org.nekopane.NekoPane", category: "Panel")
+    var session: ChatSession? { library.current }
+    var visible: Bool { panel.isVisible }
+
+    init(library: ChatLibrary, provider: any AnswerProvider, shortcuts: Shortcuts, defaults: UserDefaults) {
+        self.library = library
+        self.provider = provider
+        self.shortcuts = shortcuts
+        self.defaults = defaults
+        mode = defaults.string(forKey: "context").flatMap(ChatMode.init(rawValue:)) ?? .perApp
+        model = defaults.string(forKey: "model")
+        panel = QuickPanel(content: pane)
+        super.init()
+        panel.delegate = self
+        panel.handleKey = { [weak self] in self?.route($0) ?? false }
+        panel.onResign = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.visible, !self.panel.isKeyWindow, !self.pinned else { return }
+                self.hide(restore: false)
+            }
+        }
+        pane.composer.submit.invoke = { [weak self] in
+            guard let self else { return }
+            if session?.busy == true { perform(.stop) } else { perform(.send) }
+        }
+        pane.composer.changed = { [weak self] text in
+            guard let self, let session, shownSessionID == session.id else { return }
+            session.draft = text
+            resize()
+        }
+        pane.pin.invoke = { [weak self] in self?.perform(.pin) }
+        pane.copy.invoke = { [weak self] in self?.copyAnswer(close: false) }
+        pane.retry.invoke = { [weak self] in self?.regenerate() }
+        pane.commands.invoke = { [weak self] in self?.perform(.palette) }
+        pane.palette.dismiss = { [weak self] in self?.dismissPalette() }
+        pane.removeAttachment.invoke = { [weak self] in
+            self?.session?.selection = nil
+            self?.pane.attachment(nil)
+            self?.resize()
+        }
+        pane.noticeAction.target = self
+        pane.noticeAction.action = #selector(noticeClicked)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification,
+            object: nil)
+    }
+
+    func perform(_ command: Command) {
+        switch command {
+        case .toggle:
+            if visible || opening { hide() } else { invoke() }
+        case .attach:
+            invoke(attach: true)
+        case .send:
+            guard !pane.composer.editor.hasMarkedText(), let session, !session.busy else { return }
+            submit(Question(pane.composer.editor.string, selection: session.selection))
+        case .newline:
+            pane.composer.editor.insertNewlineIgnoringFieldEditor(nil)
+        case .hide: hide()
+        case .copyAndHide: copyAnswer(close: true)
+        case .newChat: newChat()
+        case .pin:
+            pinned.toggle()
+            refresh()
+            resize()
+        case .previous, .next:
+            Task { await navigate(older: command == .previous) }
+        case .palette:
+            if pane.showingPalette { dismissPalette() } else { showCommands() }
+        case .settings:
+            hide(restore: false)
+            showSettings?()
+        case .stop: session?.stop()
+        }
+    }
+
+    private func route(_ event: NSEvent) -> Bool {
+        if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
+        let command = shortcuts.command(for: event, composing: false)
+        if pane.showingPalette {
+            if command == .hide || command == .palette { dismissPalette(); return true }
+            return pane.palette.handle(event)
+        }
+        if let command {
+            if (command == .send || command == .newline) && panel.firstResponder !== pane.composer.editor {
+                return false
+            }
+            perform(command)
+            return true
+        }
+        if shortcuts.suppressesRepeatedSend(event) { return true }
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+              let editor = panel.firstResponder as? NSTextView else { return false }
+        switch event.charactersIgnoringModifiers {
+        case "a": editor.selectAll(nil)
+        case "c": editor.copy(nil)
+        case "v" where editor.isEditable: editor.pasteAsPlainText(nil)
+        case "x" where editor.isEditable: editor.cut(nil)
+        case "z" where editor.isEditable: editor.undoManager?.undo()
+        default: return false
+        }
+        return true
+    }
+
+    func invoke(attach: Bool = false) {
+        let front = NSWorkspace.shared.frontmostApplication
+        let source = front?.processIdentifier == getpid() ? previous : front
+        previous = source
+        sourceID = source?.bundleIdentifier
+        let pid = source?.processIdentifier
+        let screen = currentScreen()
+        invocation &+= 1
+        let ticket = invocation
+        opening = true
+        Task {
+            let interval = signposter.beginInterval("Invoke")
+            defer { signposter.endInterval("Invoke", interval) }
+            var selection: String?
+            var selectionError: SelectionError?
+            if attach {
+                do { selection = try await SelectionReader.capture(from: pid ?? 0) }
+                catch { selectionError = (error as? SelectionError) ?? .unavailable }
+            }
+            guard invocation == ticket else { return }
+            let context = mode == .temporary ? temporary : mode.resolve(bundleID: sourceID)
+            if mode != .temporary { library.discardTemporary(via: provider) }
+            guard let next = await library.open(context), invocation == ticket else { return }
+            if attach { next.selection = selection }
+            open(next, screen: screen)
+            if let selectionError { explain(selectionError) }
+        }
+    }
+
+    func open(_ next: ChatSession, screen: NSScreen?) {
+        opening = false
+        if let screen { place(on: screen) }
+        show(next)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(pane.composer.editor)
+        refresh()
+        didChange?()
+        signposter.emitEvent("KeyPanel")
+    }
+
+    func hide(restore: Bool = true) {
+        invocation &+= 1
+        opening = false
+        guard visible else { return }
+        if pane.showingPalette { pane.palette.close(); pane.updateVisibility() }
+        invalidatePendingText()
+        pane.pause()
+        panel.orderOut(nil)
+        if restore, let previous, !previous.isTerminated,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() {
+            previous.activate(options: [])
+        }
+        didChange?()
+    }
+
+    func switchMode(_ newMode: ChatMode) {
+        guard newMode != mode else { return }
+        if mode == .temporary { library.discardTemporary(via: provider) }
+        mode = newMode
+        defaults.set(mode.rawValue, forKey: "context")
+        if newMode == .temporary { temporary = .temporary(UUID()) }
+        if visible { invoke() }
+        didChange?()
+    }
+
+    private func newChat() {
+        guard let session else { return }
+        var context = session.context
+        if context.savedScope == nil {
+            library.discardTemporary(via: provider)
+            temporary = .temporary(UUID())
+            context = temporary
+        }
+        show(library.newChat(in: context))
+    }
+
+    private func navigate(older: Bool) async {
+        let current = invocation
+        do {
+            if let next = try await library.navigate(older: older), current == invocation, visible { show(next) }
+        } catch { storageWarning() }
+    }
+
+    func show(_ next: ChatSession) {
+        invalidatePendingText()
+        clearNotice()
+        if pane.showingPalette { pane.palette.close() }
+        shownSessionID = next.id
+        if renderedSessionID != next.id {
+            pane.transcript.reset()
+            for turn in next.exchanges {
+                pane.transcript.beginTurn(question: turn.question.text)
+                pane.transcript.append(turn.answer)
+                if turn.outcome != .generating { pane.transcript.finish() }
+            }
+            renderedSessionID = next.id
+        }
+        pane.composer.load(next.draft)
+        pane.attachment(next.selection)
+        next.didUpdate = { [weak self, weak next] update in
+            guard let self, let next else { return }
+            handle(update, from: next)
+        }
+        if case .failed(let failure) = next.phase { explain(failure) }
+        else if library.loadFailed || next.saveFailed { storageWarning() }
+        else if !shortcuts.conflicts.isEmpty {
+            notice(localized("A shortcut is in use by another app.", "ほかのアプリがショートカットを使用中です。"),
+                   localized("Settings", "設定")) { [weak self] in self?.perform(.settings) }
+        }
+        library.trim(via: provider)
+        refresh()
+        resize()
+        panel.makeFirstResponder(pane.composer.editor)
+    }
+
+    private func submit(_ question: Question) {
+        guard let session, session.id == shownSessionID else { return }
+        if session.send(question, via: provider, model: model) != nil {
+            pane.composer.load("")
+            pane.attachment(nil)
+            panel.makeFirstResponder(pane.composer.editor)
+            resize()
+        }
+    }
+
+    private func handle(_ update: ChatSession.Update, from source: ChatSession) {
+        guard visible, session === source, source.id == shownSessionID else {
+            if source.id == renderedSessionID { renderedSessionID = nil }
+            if case .finished = update { didChange?() }
+            return
+        }
+        switch update {
+        case .began(let question):
+            clearNotice()
+            signposter.emitEvent("Submit")
+            pane.transcript.beginTurn(question: question.text)
+            refresh()
+            resize(animated: true)
+        case .delta(let chunk):
+            pendingText.append(chunk)
+            if redraw == nil {
+                redraw = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                    self?.flushText()
+                }
+            }
+        case .replace(let full):
+            cancelRedraw()
+            pane.transcript.replaceAnswer(full)
+            refresh()
+            resize()
+        case .state: refresh()
+        case .finished:
+            flushText()
+            pane.transcript.finish()
+            if case .failed(let failure) = source.phase { explain(failure) }
+            else if source.saveFailed { storageWarning() }
+            refresh()
+            resize()
+            signposter.emitEvent("Complete")
+        }
+    }
+
+    private func invalidatePendingText() {
+        if !pendingText.isEmpty { renderedSessionID = nil }
+        cancelRedraw()
+    }
+
+    private func cancelRedraw() {
+        redraw?.cancel()
+        redraw = nil
+        pendingText = ""
+    }
+
+    private func flushText() {
+        guard !pendingText.isEmpty else { return }
+        let chunk = pendingText
+        cancelRedraw()
+        pane.transcript.append(chunk)
+        refresh()
+        resize()
+    }
+
+    private func refresh() {
+        guard let session else { return }
+        pane.state(for: session, pinned: pinned, visible: visible)
+        didChange?()
+    }
+
+    private func regenerate() {
+        guard let session, !session.busy, let question = session.exchanges.last?.question else { return }
+        if !session.draft.isEmpty || session.selection != nil {
+            notice(localized("Send or clear your draft first.", "下書きを送信するか、消去してください。"))
+            return
+        }
+        submit(question)
+    }
+
+    private func copyAnswer(close: Bool) {
+        guard let answer = session?.lastAnswer else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        guard pasteboard.setString(answer, forType: .string) else {
+            notice(localized("Could not copy this answer.", "回答をコピーできませんでした。"))
+            return
+        }
+        if close { hide(); return }
+        pane.copy.set("checkmark", localized("Copied", "コピーしました"))
+        copied?.cancel()
+        copied = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
+            self?.pane.copy.set("doc.on.doc", localized("Copy answer", "回答をコピー"))
+        }
+    }
+
+    private func currentScreen() -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    }
+
+    private func place(on screen: NSScreen) {
+        let frame = savedFrames[screen.localizedName]
+        let defaultWidth = defaults.double(forKey: "panelWidth")
+        let width = frame?.width ?? (defaultWidth > 0 ? max(390, defaultWidth) : 652)
+        placement = PanelPlacement(screen: screen.visibleFrame, width: width, prior: frame, petHeight: petHeight)
+    }
+
+    func resize(animated: Bool = false) {
+        guard let placement, !panel.inLiveResize else { return }
+        let preferred = pane.preferredHeight(width: placement.width, limit: placement.heightLimit)
+        let manual = (session?.exchanges.isEmpty == false && !pane.showingPalette) ? manualHeight : nil
+        let target = placement.rect(height: min(placement.heightLimit, manual ?? preferred))
+        guard panel.frame != target else { return }
+        positioning = true
+        defer { positioning = false }
+        if animated, visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.14
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(target, display: true)
+            }
+        } else {
+            panel.setFrame(target, display: true)
+        }
+    }
+
+    @objc private func screensChanged() {
+        guard visible, let screen = panel.screen ?? currentScreen() else { return }
+        place(on: screen)
+        resize()
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard let screen = panel.screen, visible else { return }
+        frameChanged?()
+        if !positioning, NSEvent.pressedMouseButtons & 1 == 1, !panel.inLiveResize {
+            savedFrames[screen.localizedName] = panel.frame
+            place(on: screen)
+        }
+    }
+
+    func windowDidResize(_ notification: Notification) { frameChanged?() }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let screen = panel.screen else { return }
+        savedFrames[screen.localizedName] = panel.frame
+        defaults.set(panel.frame.width, forKey: "panelWidth")
+        if session?.exchanges.isEmpty == false { manualHeight = max(220, panel.frame.height) }
+        place(on: screen)
+        resize()
+    }
+
+    @objc private func noticeClicked() { noticeHandler?() }
+
+    private func clearNotice() {
+        pane.showNotice()
+        noticeHandler = nil
+    }
+
+    func notice(_ text: String, _ button: String = "", action: (() -> Void)? = nil) {
+        noticeHandler = action
+        pane.showNotice(text, button: button)
+        resize()
+    }
+
+    private func storageWarning() {
+        notice(localized("Local history is unavailable. This conversation may not be saved.",
+                         "履歴を開けません。会話が保存されない可能性があります。"))
+    }
+}
+
+private extension PanelController {
+    func showCommands() {
+        typealias Entry = CommandPalette.Entry
+        func item(_ title: String, _ command: Command) -> Entry {
+            Entry(title, shortcuts.label(command)) { [weak self] in self?.perform(command) }
+        }
+        var rows: [Entry] = [
+            item(localized("New conversation", "新規会話"), .newChat),
+            item(pinned ? localized("Unpin", "固定を解除") : localized("Keep on top", "最前面に固定"), .pin)
+        ]
+        if session?.context.savedScope != nil {
+            rows.append(Entry(localized("Conversation history", "会話履歴")) { [weak self] in
+                Task { await self?.showHistory() }
+            })
+        }
+        if session?.lastAnswer != nil {
+            rows.append(item(localized("Copy answer and hide", "回答をコピーして閉じる"), .copyAndHide))
+            if session?.busy == false {
+                rows.append(Entry(localized("Regenerate", "再生成")) { [weak self] in self?.regenerate() })
+            }
+        }
+        if session?.busy == true { rows.append(item(localized("Stop generating", "生成を停止"), .stop)) }
+        for target in ChatMode.allCases where target != mode {
+            rows.append(Entry(target.label) { [weak self] in self?.switchMode(target) })
+        }
+        rows.append(item(localized("Settings…", "設定…"), .settings))
+        if session?.busy == false && session?.exchanges.isEmpty == false && session?.context.savedScope != nil {
+            rows.append(Entry(localized("Delete local conversation…", "ローカルの会話を削除…")) { [weak self] in
+                self?.confirmDeletion()
+            })
+        }
+        rows.append(item(localized("Hide NekoPane", "NekoPane を隠す"), .hide))
+        present(rows, prompt: localized("Find a command", "コマンドを検索"))
+    }
+
+    func present(_ actions: [CommandPalette.Entry], prompt: String) {
+        pane.palette.present(actions, prompt: prompt)
+        pane.updateVisibility()
+        resize()
+        panel.makeFirstResponder(pane.palette.search)
+    }
+
+    func dismissPalette() {
+        pane.palette.close()
+        pane.updateVisibility()
+        resize()
+        panel.makeFirstResponder(pane.composer.editor)
+    }
+
+    func showHistory() async {
+        guard let current = session else { return }
+        do {
+            let history = try await library.history()
+            guard visible, current === session else { return }
+            let choices = history.map { item in
+                let name = item.title.isEmpty ? localized("New conversation", "新しい会話") : item.title
+                return CommandPalette.Entry(name, item.id == current.id ? "✓" : "") { [weak self] in
+                    guard let self else { return }
+                    Task { [self] in
+                        if let next = await library.open(current.context, id: item.id), visible { show(next) }
+                    }
+                }
+            }
+            present(choices, prompt: localized("Find a conversation", "履歴を検索"))
+        } catch { storageWarning() }
+    }
+
+    func confirmDeletion() {
+        guard let session, !session.busy else { return }
+        notice(
+            localized("Delete from NekoPane? Codex and provider records may remain.",
+                      "NekoPane の履歴から削除しますか？ Codex やプロバイダー側の記録は残る場合があります。"),
+            localized("Delete", "削除")
+        ) { [weak self, weak session] in
+            guard let self, let session, self.session === session, !session.busy else { return }
+            clearNotice()
+            Task { [self] in
+                do {
+                    try await library.deleteCurrent(via: provider)
+                    guard library.current == nil else { return }
+                    show(library.newChat(in: session.context))
+                } catch { storageWarning() }
+            }
+        }
+    }
+
+    func explain(_ error: SelectionError) {
+        switch error {
+        case .denied:
+            notice(localized("Allow Accessibility access to attach selected text.",
+                             "選択範囲を添付するには、アクセシビリティの許可が必要です。"),
+                   localized("Privacy Settings", "プライバシー設定")) {
+                if let link = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                    NSWorkspace.shared.open(link)
+                }
+            }
+        case .protected:
+            notice(localized("This field is protected. Nothing was attached.",
+                             "保護された入力欄のため、添付しませんでした。"))
+        case .empty:
+            notice(localized("Select some text first.", "先にテキストを選択してください。"))
+        case .unavailable:
+            notice(localized("This app did not expose a selection. You can paste it here.",
+                             "選択範囲を取得できませんでした。ここに貼り付けてください。"))
+        }
+    }
+
+    func explain(_ error: ChatFailure) {
+        switch error {
+        case .authentication:
+            notice(localized("Sign in with ChatGPT, then retry your question.",
+                             "ChatGPT にログインしてから、もう一度送信してください。"),
+                   localized("Sign in", "ログイン")) { [weak self] in self?.signIn?() }
+        case .unavailable, .protocolError:
+            notice(error == .unavailable
+                   ? localized("Check the Codex CLI location and selected model.", "Codex CLI の場所とモデルを確認してください。")
+                   : localized("This Codex version or configuration is incompatible.", "Codex のバージョンまたは設定に互換性がありません。"),
+                   localized("Settings", "設定")) { [weak self] in self?.perform(.settings) }
+        case .resumeFailed:
+            notice(localized("Codex couldn’t reopen this thread. Start a new conversation.",
+                             "Codex の履歴を復元できませんでした。新しい会話を開始してください。"),
+                   localized("New chat", "新しい会話")) { [weak self] in self?.newChat() }
+        case .cancelled: break
+        default:
+            let message: String
+            switch error {
+            case .network: message = localized("Check your internet connection.", "ネットワーク接続を確認してください。")
+            case .rateLimited: message = localized("Usage limit reached. Try again later.", "利用上限です。時間をおいて再度お試しください。")
+            case .processExited: message = localized("Codex stopped unexpectedly. Retry to restart it.", "Codex が予期せず終了しました。再試行すると再起動します。")
+            case .timeout: message = localized("Codex timed out. Check your connection.", "タイムアウトしました。接続を確認してください。")
+            case .busy: message = localized("Codex is busy. Wait for the current operation.", "Codex は処理中です。少しお待ちください。")
+            default: message = localized("The answer could not be completed.", "回答を完了できませんでした。")
+            }
+            notice(message, localized("Retry", "再試行")) { [weak self] in self?.regenerate() }
+        }
+    }
+}
+
+extension ChatMode {
+    var label: String {
+        switch self {
+        case .global: localized("Global context", "すべてのアプリで共有")
+        case .perApp: localized("Per-app context", "アプリごとの会話")
+        case .temporary: localized("Temporary chat", "一時チャット")
+        }
+    }
+}

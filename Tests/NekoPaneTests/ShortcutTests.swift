@@ -58,6 +58,22 @@ struct NativeShortcutTests {
         #expect(restored.command(for: key, composing: false) == nil)
     }
 
+    @Test func holdingALetterDoesNotInvokeItsModifiedSendShortcut() throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let keys = Shortcuts(defaults: defaults)
+        try keys.set(Shortcut(1, .command), for: .send)
+        for modifier in [NSEvent.ModifierFlags.command, []] {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifier, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "s", charactersIgnoringModifiers: "s",
+                isARepeat: true, keyCode: 1))
+            #expect(keys.suppressesRepeatedSend(event) == modifier.contains(.command))
+        }
+    }
+
     @Test func systemCollisionKeepsThePreviousBindingUsable() throws {
         _ = NSApplication.shared
         let name = UUID().uuidString
