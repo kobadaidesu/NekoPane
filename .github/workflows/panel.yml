@@ -46,7 +46,6 @@ jobs:
         if: "!cancelled() && steps.build.outcome == 'success'"
         env:
           NEKOPANE_STRESS_CYCLES: '200'
-          NEKOPANE_COMPARE_STREAM: '1'
         run: |
           "$PANEL" --panel-performance dist/evidence/panel.json
           cat dist/evidence/panel.json

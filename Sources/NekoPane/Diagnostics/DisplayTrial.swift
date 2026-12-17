@@ -14,32 +14,7 @@ extension PanelPerformance {
         controller.perform(.newChat)
         controller.hide(restore: false)
         let opening = try await pacedInvokes(controller, screen: screen)
-        var comparisons = [[String: Any]]()
-        if ProcessInfo.processInfo.environment["NEKOPANE_COMPARE_STREAM"] == "1" {
-            guard let current = controller.session else { throw Failure("Lost the pacing session") }
-            controller.open(current, screen: screen)
-            defer {
-                controller.probeSchedule = .deadline
-                controller.hide(restore: false)
-            }
-            let orders: [[PanelController.ProbeSchedule]] = [
-                [.relative, .deadline, .twoFrames], [.twoFrames, .deadline, .relative],
-                [.deadline, .twoFrames, .relative], [.relative, .twoFrames, .deadline],
-                [.twoFrames, .relative, .deadline], [.deadline, .relative, .twoFrames],
-            ]
-            for (index, order) in orders.enumerated() {
-                for schedule in order {
-                    controller.perform(.newChat)
-                    controller.probeSchedule = schedule
-                    var trial = try await pacedReply(controller, scroll: scroll, screen: screen)
-                    trial["strategy"] = schedule.rawValue
-                    trial["round"] = index
-                    comparisons.append(trial)
-                }
-            }
-        }
         return [
-            "comparison": comparisons,
             "screenMaximumHz": screen.maximumFramesPerSecond, "scroll": movement, "warm": opening, "stream": reply,
             "method": "CADisplayLink on the main run loop. No forced drawing or CA flush. "
                 + "Targets predict display opportunities. Window updates are independent notifications. "
@@ -174,7 +149,7 @@ extension PanelPerformance {
             throw Failure("Streaming failed to follow the last line")
         }
         return [
-            "totalCPUms": cpu.reduce(0, +), "chunks": rows.count, "answerCharacters": answer.count, "peakQueuedRows": peakPending,
+            "chunks": rows.count, "answerCharacters": answer.count, "peakQueuedRows": peakPending,
             "firstRowObservedMs": observed[0], "enqueueToStorageObservationMs": summary(observed),
             "mainThreadCPUPerIntervalMs": summary(cpu), "callbackIntervalMs": summary(gaps),
             "method": "One fixed-width row per callback through ChatSession and the UI buffer. "

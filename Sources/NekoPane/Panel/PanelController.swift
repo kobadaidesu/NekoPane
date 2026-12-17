@@ -33,10 +33,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var displayedPhase: ChatSession.Phase?
     private var pendingText = ""
     private var cadence = StreamCadence()
-    #if NEKOPANE_DIAGNOSTICS
-    enum ProbeSchedule: String { case relative, deadline, twoFrames }
-    var probeSchedule = ProbeSchedule.deadline
-    #endif
     private var redraw: Task<Void, Never>?
     private var copied: Task<Void, Never>?
     private var noticeHandler: (() -> Void)?
@@ -289,20 +285,6 @@ final class PanelController: NSObject, NSWindowDelegate {
             resize(animated: true)
         case .delta(let chunk):
             pendingText.append(chunk)
-            #if NEKOPANE_DIAGNOSTICS
-            if probeSchedule == .relative {
-                if displayedPhase != .streaming {
-                    flushText()
-                } else if redraw == nil {
-                    let hz = min(120, max(30, panel.screen?.maximumFramesPerSecond ?? 60))
-                    redraw = Task { [weak self] in
-                        do { try await Task.sleep(for: .nanoseconds(1_000_000_000 / hz)) } catch { return }
-                        self?.flushText()
-                    }
-                }
-                return
-            }
-            #endif
             scheduleText()
         case .replace(let full):
             cancelRedraw()
@@ -323,10 +305,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func scheduleText() {
-        var hz = panel.screen?.maximumFramesPerSecond ?? 60
-        #if NEKOPANE_DIAGNOSTICS
-        if probeSchedule == .twoFrames { hz = min(hz, 120) / 2 }
-        #endif
+        let hz = panel.screen?.maximumFramesPerSecond ?? 60
         guard let deadline = cadence.deadline(now: .now, hz: hz) else {
             flushText()
             return
