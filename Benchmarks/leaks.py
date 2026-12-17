@@ -62,6 +62,7 @@ def trial(app):
         graph = marker.with_suffix(".memgraph")
         process = subprocess.Popen(
             [app, "--measure-leaks", marker], start_new_session=True,
+            env={**os.environ, "TMPDIR": str(marker.parent)},
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:

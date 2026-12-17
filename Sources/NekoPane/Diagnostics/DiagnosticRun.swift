@@ -54,7 +54,13 @@ enum DiagnosticRun {
     }
 
     private static func measure(_ app: NekoDelegate, arguments: [String], marker: URL) async throws {
-        app.shortcuts.registerGlobal { [weak app] command in app?.controller.perform(command) }
+        signal(SIGTERM, SIG_IGN)
+        let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        stop.setEventHandler { Task { @MainActor in await finish(app, status: 0) } }
+        stopSource = stop
+        stop.resume()
+
+        if arguments[0] != "--measure-leaks" { app.shortcuts.registerGlobal { _ in } }
         var characters = 0
         var firstFrame: Double?
         switch arguments[0] {
@@ -89,11 +95,6 @@ enum DiagnosticRun {
         default: throw Failure("Unknown measurement")
         }
 
-        signal(SIGTERM, SIG_IGN)
-        let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        stop.setEventHandler { Task { @MainActor in await finish(app, status: 0) } }
-        stopSource = stop
-        stop.resume()
         try writeMarker(marker, characters: characters, firstFrame: firstFrame)
     }
 
