@@ -104,6 +104,32 @@ func rejectsUnsafeServerSettings(mode: String) async throws {
     }
 }
 
+@Test(arguments: ["default", "closed"])
+func aDelayedTrimCannotCancelAReopenedSavedChat(mode: String) async throws {
+    try await withClient(mode) { client, _ in
+        let original = try await ask(client, question())
+        let thread = try #require(await original.thread)
+        let reopened = Transcript()
+        if mode == "closed" { await client.forget(threadID: thread) }
+        try await client.send(question("reopened", thread: thread)) { event in
+            await reopened.append(event)
+            if mode == "default", case .thread = event { await client.forget(threadID: thread) }
+        }
+        #expect(await reopened.text == "answer: reopened")
+        await client.forget(threadID: thread)
+        let resumed = try await ask(client, question("again", thread: thread))
+        #expect(await resumed.text == "answer: again")
+    }
+}
+
+@Test func closingTheCurrentThreadBeforeItsReplyKeepsTheFailure() async throws {
+    try await withClient { client, _ in
+        await #expect(throws: ChatFailure.resumeFailed) {
+            try await ask(client, question("closed-during-start"))
+        }
+    }
+}
+
 @Test func temporaryThreadsStayInMemoryAndCannotResumeAfterForget() async throws {
     try await withClient { client, _ in
         let first = try await ask(client, question(temporary: true))

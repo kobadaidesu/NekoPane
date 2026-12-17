@@ -103,6 +103,8 @@ public actor CodexClient: AnswerProvider {
 
     public func forget(threadID: String) async {
         if let live = threads[threadID] {
+            // A saved chat can reopen before its previous eviction reaches us.
+            guard subscriptions[threadID] == true else { return }
             live.releaseWhenDone = true
             await interrupt(live.id)
             return
@@ -334,8 +336,9 @@ private extension CodexClient {
                     return
                 }
                 if method == "thread/closed" {
-                    subscriptions[id] = nil
-                    threads[id]?.finish(.failure(.resumeFailed))
+                    if subscriptions.removeValue(forKey: id) != nil {
+                        threads[id]?.finish(.failure(.resumeFailed))
+                    }
                     return
                 }
                 guard let live = threads[id] else { return }
