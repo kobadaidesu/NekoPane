@@ -20,6 +20,12 @@ Across these [600 warm invocations](measurements/panel.tsv), eight submissions e
 
 The [scroll callbacks](measurements/scroll.tsv) ran at 57.15, 60.07 and 42.36 per second respectively. The last job had a 195.45 ms maximum callback gap. The main thread used at most 17.36 ms of CPU in any interval in that trial. Time off the CPU accounts for most of the longest gap. The display-link counters cannot identify its cause.
 
+### Another 2,000 invocations
+
+In a separate [extended run](https://github.com/kobadaidesu/NekoPane/actions/runs/50060957953) on `9ca9c47`, the key editor was ready in **6.89 / 20.19 ms** after five warm-ups. Submission took **8.80 / 21.97 ms**, ranging from 4.29 to 78.46 ms. Three of 2,000 submissions exceeded 50 ms. The first 500 took 7.98 / 19.73 ms and the last 500 took 9.28 / 24.37 ms.
+
+UI footprint at 0, 500, 1,000, 1,500 and 2,000 opens was 21.38, 21.84, 21.69, 21.99 and 21.91 MB. The final increase was 524,288 bytes. These five observations cannot establish a leak or rule one out. The same process then reopened partial replies in 23.83 / 29.05 ms and fully unseen replies in 56.98 / 306.78 ms. Main-thread scroll CPU was 6.39 / 11.62 ms, with 22 of 120 intervals above 8.33 ms.
+
 ### Idle cost after the same answer
 
 The [repeat study](https://github.com/kobadaidesu/NekoPane/actions/runs/50060918367) on `9ca9c47` started 11 fresh apps per mode. It waited eight seconds, then sampled about 20 seconds with the [Darwin sampler](../Benchmarks/IdleUsage.swift). Each cell is p50 / p95. The answer came from a local script. In the last three rows the same trials included a real, signed-out Codex 0.178.0 child after initialization.
@@ -33,6 +39,10 @@ The [repeat study](https://github.com/kobadaidesu/NekoPane/actions/runs/50060918
 | Both processes, summed within each trial | **0.268 / 0.395** | **52.24 / 52.83** |
 
 In the [33 launches](measurements/steady-repeat.tsv), all UI samples and all 11 combined samples stayed below 0.5% CPU. The largest gap between the two process reads was 0.050 ms. Neither process provided a usable energy delta. The UI stayed under 50 MB of physical footprint. The two processes together exceeded 50 MB. The [process snapshots](#resident-cost-and-first-use) give separate RSS and early-startup figures.
+
+The extended run also included [88 process measurements](measurements/processes-repeat.tsv). In the 11 menu-only trials with a two-second settle and ten-second sample, launch to readiness took 342.35 / 549.63 ms. CPU was 0.782 / 0.982%. With an eight-second settle and 60-second sample, CPU was 0.050 / 0.067% and RSS was 67.03 / 67.06 MB. The app reported 10.52 / 10.60 MB of physical footprint at readiness in the longer trials. RSS counts shared mappings.
+
+On that host the first invocation through submission took 187.79 / 279.84 ms with deferred creation and 102.50 / 163.93 ms with preloading. With the answer hidden and Codex still running, the early ten-second window showed 177.46 / 178.00 MB of summed RSS and 1.090 / 1.467% combined CPU. Initial one-minute load averages were 43.59 at the start of the shorter trials and 1.51 at the start of the longer ones. Both timing and host load differed.
 
 ## From invocation to a usable editor
 
@@ -154,6 +164,8 @@ A [diagnostic run](https://github.com/kobadaidesu/NekoPane/actions/runs/50064251
 | Entire invocation through submission | **54.74 / 232.19** |
 
 Parsing was the longest interval in nine trials. Parsing, styling and transfer together took a median of 24.51 ms, or 45.2% of time to submission when computing the share within each trial. The first trial took 232.19 ms, including 173.37 ms between ordering the panel front and observing the key editor. That interval includes callbacks and scheduling. These wall clocks cannot assign all of it to keyboard focus. AppKit can also lay out and draw inside earlier calls.
+
+In a [second run](https://github.com/kobadaidesu/NekoPane/actions/runs/50065635278), submission took 75.60 / 202.10 ms. Parsing and resizing each led in five reopens. That job reported a [separate leak finding](../Benchmarks/leaks.md#why-we-keep-the-differential-gate). In a [repeat on main](https://github.com/kobadaidesu/NekoPane/actions/runs/50066401752), submission took 80.13 / 332.96 ms. Resizing led in six trials, parsing in three and the interval after bringing the panel forward in one. Across all three jobs, a faster parser alone cannot bring every case below 50 ms.
 
 To repeat, run `"$(scripts/diagnostics.sh)" --panel-performance /tmp/nekopane-panel.json` on a disposable Mac desktop with a fresh output path. Read `reply.replayPhaseOrder` and `reply.replaySamples`. The normal build excludes these marks.
 
