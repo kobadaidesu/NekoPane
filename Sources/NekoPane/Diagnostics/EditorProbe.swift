@@ -114,6 +114,7 @@ enum EditorProbe {
               let bundle = code.bundleIdentifier, bundle == "com.microsoft.VSCode" else {
             throw Failure("Start the isolated editor with scripts/test_vscode.py")
         }
+        try Data().write(to: root.appendingPathComponent("probe-ready"), options: .atomic)
         func editorIsFrontmost() -> Bool {
             !code.isTerminated && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
         }
