@@ -2,6 +2,12 @@
 
 The release question is whether someone can ask about selected Go code and get back to the same editing position. [The macOS run](https://github.com/kobadaidesu/NekoPane/actions/runs/50043311682) used VS Code 1.151.0 in Restricted Mode, Apple’s window server and Codex CLI 0.178.0. A temporary relay simulated the account, and a local provider supplied the model text. No ChatGPT subscription participated.
 
+## Development build 0.1.0
+
+The [native test run](https://github.com/kobadaidesu/NekoPane/actions/runs/50062162613) for the [packaged revision](Release.md#check-the-distribution-files) completed **102 Swift tests** on macOS 26. The first pass completed 100 and deferred two. Each deferred test then passed separately using the real CLI with a loopback provider. The Python protocol probe verified a completed turn and an interrupted follow-up. All four storage and failure tests passed.
+
+In the [matching panel run](https://github.com/kobadaidesu/NekoPane/actions/runs/50062218550), the VS Code report reproduced every observation in the [saved editor report](measurements/editor.json) except for the exact exit time. The probe observed Codex exit at 30.108 seconds. The full-screen report matched as well. All 15 published Japanese PNGs matched the new AppKit captures pixel for pixel, including the four settings tabs.
+
 ## What the test observed
 
 1. The [test extension](../scripts/vscode/test.js) opened a disposable Go file and selected `defer`. Its zero-based anchor and active positions were `[5, 4]` and `[5, 9]`. The file was clean.
