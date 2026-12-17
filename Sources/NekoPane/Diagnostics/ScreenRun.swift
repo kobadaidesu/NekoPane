@@ -203,6 +203,7 @@ enum ScreenRun {
         try await recorder.capture("offline", hold: 0)
         pane.noticeAction.performClick(nil)
         guard draft.selection == question.selection, editor.string == question.text,
+              !pane.removeAttachment.isHidden, pane.noticeAction.isHidden, panel.firstResponder === editor,
               draft.exchanges.count == 1, !draft.busy else {
             throw CaptureError("Retry should restore an attached question for review")
         }
