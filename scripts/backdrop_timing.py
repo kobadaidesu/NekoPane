@@ -1,4 +1,4 @@
-"""Compare two paint methods on the same synthetic code block in fresh processes."""
+"""Isolate backdrop fills during initial layout and two display-paced scrolls."""
 import argparse
 import json
 import subprocess
@@ -12,19 +12,16 @@ def validate(data, variant):
             or len(data["passes"]) != 2):
         raise ValueError("Missing comparison or invalid transcript")
 
-    def check_drawing(drawing):
-        fills = drawing["rectangles"] + drawing["rounded"]
-        expected = drawing["interiors"] if variant == "paintRect" else 0
-        if (drawing["rectangles"] != expected or not 0 <= drawing["interiors"] <= fills
-                or not 0 < fills <= drawing["fragments"]
+    def check_drawing(drawing, enabled):
+        blocks = drawing["blocks"]
+        if (drawing["fill"] is not enabled or drawing["fills"] != (blocks if enabled else 0)
+                or not 0 < blocks <= drawing["fragments"]
                 or not 0 < drawing["draws"] == drawing["backgroundCPUms"]["n"]):
-            raise ValueError("Missing paragraph walk or incorrect paint method")
-        return fills
+            raise ValueError("Missing paragraph walk or incorrect fill count")
 
-    check_drawing(data["setup"])
+    check_drawing(data["setup"], variant in ("fillBoth", "fillSetup"))
     for result in data["passes"]:
-        if check_drawing(result["drawing"]) != result["drawing"]["draws"]:
-            raise ValueError("Expected one code background per timed draw")
+        check_drawing(result["drawing"], variant in ("fillBoth", "fillScroll"))
         scroll = result["scroll"]
         worst = scroll["longestGap"]
         if (scroll["steps"] != 120 or scroll["startPt"] != 4800 or scroll["stepPt"] != 48
@@ -39,34 +36,25 @@ def validate(data, variant):
 
 def run(panel, folder):
     folder.mkdir(exist_ok=True, parents=True)
-    output = folder / "backdrop-paint.json"
-    appearance = folder / "backdrop-appearance.json"
-    if output.exists() or appearance.exists():
+    output = folder / "backdrop-timing.json"
+    if output.exists():
         raise FileExistsError("Use a fresh output folder for this comparison")
     trials = []
-    pair = ("paintRounded", "paintRect")
-    for index in range(8):
-        for variant in pair if index % 2 == 0 else reversed(pair):
-            with tempfile.TemporaryDirectory() as work:
-                target = Path(work) / "trial.json"
-                subprocess.run([str(panel), "--profile-scroll", str(target), variant], check=True, timeout=80)
-                data = json.loads(target.read_text())
-            validate(data, variant)
-            trials.append(data)
-            print(len(trials), variant,
-                  [(p["drawing"]["rectangles"], round(p["scroll"]["longestGap"]["callbackIntervalMs"], 2))
-                   for p in data["passes"]], flush=True)
+    # Each order and its reverse balance every pair. Each condition starts at least once.
+    a, b, c, d = "fillBoth", "fillSetup", "fillScroll", "fillNeither"
+    for order in ((a, b, d, c), (b, c, a, d), (c, a, b, d)):
+        for sequence in (order, reversed(order)):
+            for variant in sequence:
+                with tempfile.TemporaryDirectory() as work:
+                    target = Path(work) / "trial.json"
+                    subprocess.run([str(panel), "--profile-scroll", str(target), variant], check=True, timeout=80)
+                    data = json.loads(target.read_text())
+                validate(data, variant)
+                trials.append(data)
+                gaps = [p["scroll"]["longestGap"] for p in data["passes"]]
+                print(len(trials), variant, [(g["afterStep"], round(g["callbackIntervalMs"], 2)) for g in gaps],
+                      flush=True)
     output.write_text(json.dumps(trials, indent=2, allow_nan=False) + "\n")
-    subprocess.run([str(panel), "--profile-scroll", str(appearance), "paintCheck"], check=True, timeout=90)
-    comparisons = json.loads(appearance.read_text())
-    if len(comparisons) != 4 or not all(r["interior"] > 0 and r["boundary"] > 0 for r in comparisons):
-        raise ValueError("Incomplete background comparison")
-    geometry = {(t["screenMaximumHz"], t["backingScale"], t["viewportWidthPt"], t["viewportHeightPt"])
-                for t in trials}
-    if len(geometry) != 1:
-        raise ValueError("Display or transcript size changed between trials")
-    if not any(p["drawing"]["rectangles"] for t in trials for p in t["passes"]):
-        raise ValueError("No timed rectangle fills")
 
 
 if __name__ == "__main__":

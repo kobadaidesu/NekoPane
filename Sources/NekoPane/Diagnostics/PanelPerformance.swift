@@ -55,10 +55,6 @@ enum PanelPerformance {
     static func profile(
         controller: PanelController, output: URL, variant: ScrollProfile.Variant
     ) async throws {
-        if variant == .paintCheck {
-            try compareBackdrops(output: output)
-            return
-        }
         controller.switchMode(.temporary)
         _ = try await invoke(controller)
         defer {
