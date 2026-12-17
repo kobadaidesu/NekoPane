@@ -1,0 +1,41 @@
+# Privacy in NekoPane
+
+When you send a question, NekoPane passes the text and any attached selection to the Codex CLI on your Mac. Codex contacts OpenAI. A follow-up can include earlier messages in the same thread. Your plan and your organization's data policies apply to that request.
+
+## What opening the panel does
+
+The app looks up the frontmost application to restore focus and choose a conversation. The app's bundle identifier stays on your Mac. Opening the panel requires no Accessibility permission. NekoPane does not capture the screen, monitor typing in other apps, or import ChatGPT history or memory.
+
+**Ask about selected text** uses macOS Accessibility to read the selection in the focused control. The app checks for Secure Input and rejects fields marked as protected or password fields. These checks depend on what the source app reports. Check the preview before sending. Choose **Remove attachment** beside the preview or in the command palette to discard it. Attaching text leaves the clipboard alone. **Copy answer** and **Copy code** replace the system clipboard.
+
+## How long conversations last
+
+| Mode | What you get when you reopen the panel |
+| --- | --- |
+| **Per-app context** | The current chat for that app. All windows and documents with the same bundle identifier share it. A missing identifier starts a fresh temporary chat. |
+| **Global context** | One current chat across apps, with its own saved history. |
+| **Temporary chat** | One in-memory chat across apps until you start a new chat, switch modes, or quit. NekoPane skips its history database and requests an ephemeral Codex thread. |
+
+Hiding the panel keeps the draft and any attachment in memory. An answer can continue in the background. **Stop generating** interrupts the turn.
+
+With an empty draft, **Regenerate** and **Retry** immediately resend a question that had no attachment. If you attached text, **Review question and selection…** and **Retry** restore both parts to the draft. You can edit the question or remove the attachment before choosing **Send**. Earlier turns still contain any text already sent. To exclude those turns, start a new conversation.
+
+OpenAI's [privacy policy](https://openai.com/policies/privacy-policy/) and your plan's retention terms still apply to temporary and stopped turns.
+
+## What's on your Mac
+
+Open **Settings > General > Show Local History Folder** to see the app's files.
+
+- `history.sqlite` stores saved questions, attached text, answers, titles, app identifiers, thread identifiers, and turn status in plain text. The app can save a question even if the request fails.
+- `Codex` holds the CLI's separate profile. Codex can retain its own saved sessions and logs.
+- `Pet.png` holds a copy of an imported [sprite sheet](docs/Pets.md). Switching to Calico can leave that file in place.
+
+macOS preferences hold the selected model, conversation mode, shortcuts, panel width, pet settings, and any CLI path you choose. Codex manages the profile's ChatGPT credentials in Keychain.
+
+Opening **Settings > ChatGPT** can start Codex to check your account and available models. Sign-in opens your browser. NekoPane has no analytics service and disables Codex analytics in its profile.
+
+## Removing a conversation
+
+Open the saved conversation after generation ends. In the command palette, choose **Delete local conversation…** and confirm with **Delete**. This removes the conversation from NekoPane's database. Codex records, backups, clipboard copies, and provider records may remain.
+
+**Settings > ChatGPT > Sign out** leaves local history intact. NekoPane groups chats by context within your macOS account. If you change ChatGPT accounts, a follow-up may send earlier messages under the new account. Start a new chat before sending under another account. Use separate macOS accounts if you share a Mac.
