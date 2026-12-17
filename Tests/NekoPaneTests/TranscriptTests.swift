@@ -74,6 +74,50 @@ struct TranscriptTests {
         #expect(view.code(at: end) == nil)
     }
 
+    @Test func scrollingInsideOneCodeBlockKeepsBothEdgesFilled() throws {
+        _ = NSApplication.shared
+        let view = TranscriptView(frame: NSRect(x: 0, y: 0, width: 635, height: 416))
+        let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.close() }
+
+        view.beginTurn(question: "Scroll")
+        let code = String(repeating: "let item = 42 // 日本語 🐈\n", count: 400)
+        view.append("~~~swift\n" + code + "~~~\n")
+        view.finish()
+        view.scrollToEnd()
+        let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+        let width = Int(view.bounds.width), height = Int(view.bounds.height)
+        let row = 4 * width
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: row, bitsPerPixel: 32))
+        let context = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+        let bytes = try #require(bitmap.bitmapData)
+        func backdropRow(_ y: Int) -> Data { Data(bytes: bytes.advanced(by: row * y), count: row) }
+
+        for position in 1_800..<1_824 {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(position)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            view.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            try #require(abs(scroll.documentVisibleRect.minY - CGFloat(position)) < 1)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            context.cgContext.clear(view.bounds)
+            view.draw(view.bounds)
+            NSGraphicsContext.restoreGraphicsState()
+            let middle = backdropRow(height / 2)
+            let center = (width / 2) * 4
+            try #require(middle[center..<(center + 4)].contains { $0 != 0 })
+            #expect(middle.prefix(4).allSatisfy { $0 == 0 })
+            #expect(backdropRow(0) == middle, "First row changed at \(position)")
+            #expect(backdropRow(height - 1) == middle, "Last row changed at \(position)")
+        }
+    }
+
     @Test func followingTheLastLinePausesWhileReadingAndResumesWithEnd() async throws {
         let transcript = makeView()
         let window = NSWindow(
