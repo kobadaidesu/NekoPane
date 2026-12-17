@@ -1,0 +1,17 @@
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+.DS_Store
+dist/
+*.xcresult
+*.trace
+*.profraw
+*.sqlite*
+.env
+.env.*
+*.p12
+*.p8
+*.key
+*.mobileprovision
+.codex/
