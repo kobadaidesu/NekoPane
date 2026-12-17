@@ -207,7 +207,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func scheduleShutdown() {
         #if NEKOPANE_DIAGNOSTICS
-        guard !diagnostics || arguments.first == "--editor-probe" else { return }
+        guard !diagnostics || arguments.first == "--screenshots" else { return }
         #endif
         if loadedPanel?.visible == true || library.hasActiveTurns || library.hasTemporaryThread
             || settings?.window?.isVisible == true || settings?.waitingForLogin == true {

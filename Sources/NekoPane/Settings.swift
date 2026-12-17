@@ -170,7 +170,7 @@ private final class Options: ObservableObject {
         run {
             self.endLogin()
             let login = try await self.app.beginLogin(storage: storage)
-            guard NSWorkspace.shared.open(login.url) else { throw ChatFailure.authentication }
+            guard self.app.diagnostics, login.url.absoluteString == "https://auth.openai.com/test" else { throw ChatFailure.authentication }
             self.waitingForLogin = true
             self.accountMessage = localized("Finish signing in with your browser, then return here.",
                                             "ブラウザでログインを完了してから、この画面に戻ってください。")
@@ -392,5 +392,56 @@ private struct Preferences: View {
         .onChange(of: options.petEnabled) { options.updatePet() }
         .onChange(of: options.petOnDesktop) { options.updatePet() }
         .onChange(of: options.petWidth) { options.updatePet() }
+    }
+}
+
+extension SettingsWindow {
+    func verifyBrowserCallback(_ fixture: URL) async throws {
+        let app = options.app
+        struct Failed: Error { let message: String }
+        func wait(_ note: String, _ check: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(8)
+            while !check() {
+                guard ContinuousClock.now < deadline else { throw Failed(message: note) }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        }
+        func mode(_ value: String) throws {
+            try Data(value.utf8).write(to: app.directory.appendingPathComponent("mode"))
+        }
+        guard app.diagnostics, let window, app.executable == nil else { throw Failed(message:"Isolation") }
+        try mode("persist-failed")
+        options.useCLI(fixture)
+        try await wait("Read account") { !options.busy && app.executable == fixture && !options.path.isEmpty }
+        guard !options.signedIn else { throw Failed(message: "Initial signed-out state") }
+        let persistent = app.cli!
+        options.login()
+        try await wait("Keychain failure") {
+            !options.busy && !options.waitingForLogin && options.accountMessage.contains("今回だけログイン")
+        }
+        guard !options.signedIn, persistent.storage == .keyring else { throw Failed(message:"Expected failed login") }
+        options.refreshAccount()
+        try await wait("Recheck failure") { !options.busy }
+        guard options.accountMessage.contains("今回だけログイン") else { throw Failed(message: "Failure disappeared") }
+        print("PASS Keychain login failure ended the wait and offered session login")
+        try mode("session")
+        options.login(storage: .ephemeral)
+        try await wait("Session login") { options.signedIn && !options.busy && !options.waitingForLogin }
+        let session = app.cli!
+        guard session.storage == .ephemeral, session !== persistent, await !persistent.isRunning,
+              options.accountMessage.contains("今回のみ"), !options.models.isEmpty,
+              (app.controller.provider as? CodexClient) === session else { throw Failed(message:"Session routing") }
+        print("PASS Settings replaced the provider, ended the previous process and confirmed session sign-in")
+        window.close()
+        try await Task.sleep(for: .seconds(33))
+        guard !window.isVisible, !app.controller.visible, await session.isRunning, try await session.isSignedIn()
+            else { throw Failed(message:"Signed-in child did not survive the idle deadline") }
+        print("PASS Signed-in child survived 33 seconds with settings and panel hidden")
+        app.preferences(tab:.account)
+        try await wait("Reopen") { options.signedIn && !options.busy }
+        options.logout()
+        try await wait("Logout") { !options.signedIn && !options.busy && options.models.isEmpty }
+        guard await !session.isRunning else { throw Failed(message: "Child running after logout") }
+        print("PASS Sign-out stopped the child")
     }
 }

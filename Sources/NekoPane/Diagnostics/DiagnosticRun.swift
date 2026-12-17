@@ -27,7 +27,9 @@ enum DiagnosticRun {
                 let menu = NSMenu()
                 app.menuNeedsUpdate(menu)
                 guard menu.numberOfItems > 0, app.loadedPanel == nil else { throw Failure("Menu eagerly created panel") }
-                try await ScreenRun.run(app, output: output)
+                app.preferences(tab: .account)
+                guard let window = app.settings else { throw Failure("No settings window") }
+                try await window.verifyBrowserCallback(output)
             case "--profile-scroll":
                 guard arguments.count == 3, let variant = ScrollProfile.Variant(rawValue: arguments[2])
                 else { throw Failure("Expected scroll variant") }
