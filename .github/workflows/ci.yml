@@ -17,28 +17,11 @@ jobs:
           persist-credentials: false
       - name: Select pinned CLI
         run: scripts/ci-codex.sh
-      - name: Compare isolated and login homes in separate processes
+      - name: Test the compiled Swift environment with a disposable CLI profile
         if: runner.environment == 'github-hosted'
+        timeout-minutes: 3
         run: |
           sw_vers
-          swiftc scripts/check-keychain.swift -o "$RUNNER_TEMP/check"
-          base=$(mktemp -d)
-          mkdir -p "$base/empty"
-          cd "$base/empty"
-          for mode in login isolated absent; do
-            echo "Home mode $mode"
-            common=(env -i "CODEX_HOME=$base" "PATH=/usr/bin:/bin" "LANG=en_US.UTF-8")
-            case "$mode" in
-              isolated) common+=("HOME=$base") ;;
-              login) common+=("HOME=$HOME") ;;
-            esac
-            "${common[@]}" "$RUNNER_TEMP/check"
-            if "${common[@]}" /usr/bin/security default-keychain -d user >/dev/null 2>&1; then
-              echo "Default available"
-            else
-              echo "Default unavailable"
-            fi
-          done
-      - name: Exercise local storage via Codex
-        if: runner.environment == 'github-hosted'
-        run: python3 scripts/compare_storage.py
+          cp scripts/keychain-launch.swift "$RUNNER_TEMP/main.swift"
+          swiftc Sources/NekoCore/Codex/{Chat,CodexProfile}.swift "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/launch"
+          python3 scripts/compare_storage.py

@@ -1,5 +1,6 @@
 """Compare non-secret local storage in disposable GitHub macOS jobs."""
 import os
+import json
 import sys
 import signal
 import subprocess
@@ -13,12 +14,17 @@ def exercise(location, mode):
     home.mkdir(mode=0o700)
     test = Client(home,False)
     with fixture(home):
-        args = [os.environ["NEKOPANE_TEST_CODEX"], "app-server", "--stdio", "--strict-config",
-                "-c", 'model_provider="openai"', "-c", 'openai_base_url="http://127.0.0.1:1/v1"',
-                "-c", 'chatgpt_base_url="http://127.0.0.1:1/"', "-c", 'cli_auth_credentials_store="keyring"']
-        env = {"PATH": "/usr/bin:/bin", "CODEX_HOME": str(home), "LANG":"en_US.UTF-8"}
-        if mode == "login": env["HOME"] = os.environ["HOME"]
-        if mode == "isolated": env["HOME"] = str(home)
+        executable = os.environ["NEKOPANE_TEST_CODEX"]
+        launch = json.loads(subprocess.check_output([
+            str(Path(os.environ["RUNNER_TEMP"]) / "launch"), str(home), executable]))
+        args = [executable, *launch["arguments"],
+                "-c", 'openai_base_url="http://127.0.0.1:1/v1"',
+                "-c", 'chatgpt_base_url="http://127.0.0.1:1/"']
+        env = launch["environment"]
+        check(Path(env["HOME"]).samefile(Path.home()), "Login home mismatch")
+        check(Path(env["CODEX_HOME"]).samefile(home), "App profile mismatch")
+        check(set(env) == {"HOME","CODEX_HOME","LANG","PATH"}, "Extra environment variable")
+        check('cli_auth_credentials_store="keyring"' in args,"Unexpected backend")
         for stage in ("store","reopen","verify"):
             print(mode,stage,flush=True)
             test.process = subprocess.Popen(args,cwd=test.work,env=env,stdin=subprocess.PIPE,
@@ -50,9 +56,5 @@ if __name__=="__main__":
     check(sys.platform=="darwin" and os.environ.get("GITHUB_ACTIONS")=="true"
           and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted", "Use a disposable macOS runner")
     signal.signal(signal.SIGALRM, stop)
-    for mode in ["login","isolated","absent"]:
-        try:
-            with tempfile.TemporaryDirectory() as temp:
-                exercise(Path(temp).resolve(), mode)
-        except (RuntimeError,TimeoutError,subprocess.TimeoutExpired) as err:
-            print(mode, type(err).__name__, str(err) if isinstance(err,RuntimeError) else "timed out")
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp).resolve(), "Swift profile")
