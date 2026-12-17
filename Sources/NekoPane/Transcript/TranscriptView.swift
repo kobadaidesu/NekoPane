@@ -258,13 +258,22 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         func fill() {
             guard !block.isNull else { return }
             let rect = convert(block.offsetBy(dx: origin.x, dy: origin.y), from: text)
+            NSColor.labelColor.withAlphaComponent(0.055).setFill()
             #if NEKOPANE_DIAGNOSTICS
-            if let probe = ScrollProfile.active, !probe.shouldFill() {
-                block = .null
-                return
+            if let probe = ScrollProfile.active, probe.comparing {
+                let painted = rect.insetBy(dx: 0, dy: -3)
+                if painted.minY + 8 < bounds.minY, painted.maxY - 8 > bounds.maxY {
+                    probe.interiors += 1
+                    if probe.variant == .paintRect, let context = NSGraphicsContext.current {
+                        context.cgContext.fill(painted.intersection(bounds.insetBy(dx: 0, dy: -1)))
+                        probe.rectangles += 1
+                        block = .null
+                        return
+                    }
+                }
+                probe.rounded += 1
             }
             #endif
-            NSColor.labelColor.withAlphaComponent(0.055).setFill()
             NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: -3), xRadius: 8, yRadius: 8).fill()
             block = .null
         }

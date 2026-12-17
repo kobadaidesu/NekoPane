@@ -69,7 +69,7 @@ jobs:
       - name: Compare styled scrolling with two controls
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/profile_scroll.py "$PANEL" dist/evidence
-      - name: Isolate backdrop fills during setup and two consecutive scrolls
+      - name: Compare code backgrounds with rounded paths and clipped rectangles
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/backdrop_timing.py "$PANEL" dist/evidence
       - name: Compare row and block styling in the same AppKit process
