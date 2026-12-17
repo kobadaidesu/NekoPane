@@ -10,7 +10,7 @@
 
 ## Mac で起動する
 
-動作対象は **macOS 14 以降**の Apple シリコン搭載 Mac と Intel Mac です。ビルドには **Xcode 26** を使います。質問するには、Codex を利用できるプランと[公式の Codex CLI](https://developers.openai.com/codex/cli) が必要です。CI の検証には `0.178.0` を使っています。App Server の実験的な機能はバージョンによって変わる場合があります。
+動作対象は **macOS 14 以降** の Apple シリコン搭載 Mac と Intel Mac です。ソースからビルドするには、**Xcode 26** が動く新しい macOS が必要です。使用する Xcode の[対応バージョン表](https://developer.apple.com/support/xcode/)を確認してください。質問するには、Codex を利用できるプランと[公式の Codex CLI](https://developers.openai.com/codex/cli) が必要です。CI の検証には `0.178.0` を使っています。App Server の実験的な機能はバージョンによって変わる場合があります。
 
 ```sh
 git clone https://github.com/kobadaidesu/NekoPane.git
@@ -56,7 +56,7 @@ ZIP と DMG の作り方は[配布ガイド](docs/Release.md)にあります。�
 | ⌘ , | 設定を開く |
 | ⌘ . | 途中までの回答を残して生成を止める |
 
-すべて **「設定」→「ショートカット」** で変更できます。他のアプリと競合した場合は、メニューバーから NekoPane の設定を変更してください。他のアプリの設定には触れません。日本語の変換中は Return と Esc を入力メソッドが先に処理します。パネルを隠しても生成は続きます。
+すべて **「設定」→「ショートカット」** で変更できます。他のアプリと競合した場合は、メニューバーの猫が感嘆符に変わり、ショートカット設定が開きます。別のキーの組み合わせを登録してください。他のアプリの設定には触れません。日本語の変換中は Return と Esc を入力メソッドが先に処理します。パネルを隠しても生成は続きます。
 
 ## 送信内容と保存先
 

@@ -10,7 +10,7 @@ Ask a question from your editor, read the full answer, and press **Esc** to go b
 
 ## Start on your Mac
 
-The app targets **macOS 14 or later** on Apple silicon and Intel. Build with **Xcode 26**. For chat, you need a plan with Codex access and the [official Codex CLI](https://developers.openai.com/codex/cli). CI exercises Codex `0.178.0`. Experimental App Server fields can change between releases.
+The app targets **macOS 14 or later** on Apple silicon and Intel. Building from source requires a newer macOS that can run **Xcode 26**. Check [Apple’s compatibility table](https://developer.apple.com/support/xcode/) for your Xcode version. For chat, you need a plan with Codex access and the [official Codex CLI](https://developers.openai.com/codex/cli). CI exercises Codex `0.178.0`. Experimental App Server fields can change between releases.
 
 ```sh
 git clone https://github.com/kobadaidesu/NekoPane.git
@@ -56,7 +56,7 @@ The panel grows into a scrollable, selectable transcript with Markdown headings,
 | ⌘ , | Open settings |
 | ⌘ . | Stop generating and keep the partial answer |
 
-Change any binding in **Settings → Shortcuts**. If another app owns a global shortcut, use the menu bar to resolve the conflict. NekoPane leaves other apps’ settings intact. The input method gets Return and Esc first during composition. Hiding the panel lets an answer finish in the background.
+Change any binding in **Settings → Shortcuts**. If another app owns a global shortcut, an exclamation mark replaces the cat in the menu bar and the Shortcuts pane opens. Record a different combination there. NekoPane leaves other apps’ settings intact. The input method gets Return and Esc first during composition. Hiding the panel lets an answer finish in the background.
 
 ## What leaves the Mac
 
