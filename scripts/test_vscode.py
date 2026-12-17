@@ -134,7 +134,7 @@ def check_reopens(panel):
                 raise RuntimeError("Invalid shortcut timing")
 
 
-def exercise(root, code, diagnostic, codex=None, switch_app=False, time_shortcuts=False):
+def exercise(root, code, diagnostic, codex=None, switch_app=False, time_shortcuts=False, settle=0):
     context_id = build_context_app(root) if switch_app else None
     for folder in ["sample", "profile/User", "extensions", "home"]:
         (root / folder).mkdir(parents=True)
@@ -179,6 +179,12 @@ def exercise(root, code, diagnostic, codex=None, switch_app=False, time_shortcut
                 env["NEKOPANE_TIME_SHORTCUTS"] = "1"
             if context_id:
                 env["NEKOPANE_CONTEXT_ID"] = context_id
+            start = time.monotonic()
+            if settle:
+                time.sleep(settle)
+            ready_delay_ms = (time.monotonic() - start) * 1000
+            if editor.poll() is not None:
+                raise RuntimeError("VS Code exited before starting NekoPane")
             evidence = run_probe(root, diagnostic, env, codex)
             if editor.wait(timeout=35) != 0:
                 raise RuntimeError("The VS Code extension test failed")
@@ -215,6 +221,8 @@ def exercise(root, code, diagnostic, codex=None, switch_app=False, time_shortcut
     if not report["before"] == report["after"] == report["reopened"]:
         raise RuntimeError("The editor state changed")
     panel = report["panel"]
+    if codex is None and time_shortcuts:
+        report["delayMs"] = ready_delay_ms
     if time_shortcuts and panel["invocation"] == "CGEvent":
         check_reopens(panel)
     elif panel["hotKeyEvents"] != (2 if panel["invocation"] == "CGEvent" else 0) or "reopens" in panel:

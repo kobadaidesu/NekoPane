@@ -29,7 +29,7 @@ concurrency:
 jobs:
   experience:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with:
@@ -85,6 +85,9 @@ jobs:
       - name: Keep the document focused on its full-screen Space
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: python3 scripts/test_full_screen.py "$PANEL" dist/evidence/full-screen.json
+      - name: Compare reopens before and after the VS Code startup delay
+        if: github.event_name == 'workflow_dispatch' && success()
+        run: python3 scripts/shortcut_startup.py "$PANEL" dist/evidence/editor-startup.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
