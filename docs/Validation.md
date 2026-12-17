@@ -20,6 +20,12 @@ The probe staged a synthetic attachment and a draft through two separate text ed
 
 The [editor report](measurements/editor.json) records all seven app-switch checks and the three selection snapshots. The [full-screen report](measurements/full-screen.json) covers a separate document window in the same run. These reports contain only synthetic data. The permission result applies to this test machine.
 
+## Delete only the confirmed conversation
+
+We reproduced a second timing problem with [a queued delete and a disposable database](../Tests/NekoCoreTests/ChatSessionTests.swift). Switching to a browser between confirming deletion and starting the task could clear the browser’s draft and selection. The test now verifies the draft, selection and both saved scopes. Returning to the editor and confirming again deletes only the editor’s conversation.
+
+For [the follow-up check](https://github.com/kobadaidesu/NekoPane/pull/44), a second SQLite connection held an exclusive lock during deletion. A local Swift harness used the controller methods with stand-ins for AppKit. The previous code opened the requested global conversation in 0 of 10 successful deletes. With the fix it opened the expected conversation in all ten attempts and in ten more with a forced storage failure, on both Swift 6.2.4 and 6.4.4.
+
 ## Other failure modes
 
 | Risk | Evidence and limits |
