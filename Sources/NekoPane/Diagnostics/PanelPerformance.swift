@@ -7,7 +7,7 @@ import QuartzCore
 /// Requires a running app, isolated defaults and a WindowServer session.
 @MainActor
 enum PanelPerformance {
-    private struct Failure: LocalizedError {
+    struct Failure: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }
         var errorDescription: String? { message }
@@ -74,7 +74,7 @@ enum PanelPerformance {
         let replay = try await replayTrials(controller, fixture: fixture)
         let stream = try await appendTrial(controller, fixture: fixture)
         let scrolling = try await scrollTrial(controller, fixture: fixture)
-        let report: [String: Any] = [
+        var report: [String: Any] = [
             "os": process.operatingSystemVersionString, "logicalCPUs": process.activeProcessorCount,
             "screenMaximumHz": screen.maximumFramesPerSecond, "backingScale": screen.backingScaleFactor,
             "panelWidthPt": controller.panel.frame.width, "panelHeightPt": controller.panel.frame.height,
@@ -83,14 +83,25 @@ enum PanelPerformance {
             "scroll": scrolling, "finalFootprintBytes": try footprint(),
             "method": "Monotonic wall ms, nearest-rank percentiles. AppKit displayIfNeeded + CA flush measure client submission only. No scanout, FPS, hardware input or network timing.",
         ]
-        let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: output, options: .atomic)
+        func writeReport() throws {
+            let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: output, options: .atomic)
+        }
+        do {
+            let (scroll, _) = try document(controller.pane.transcript)
+            report["displayLink"] = try await pacedTrials(controller, scroll: scroll, screen: screen)
+        } catch {
+            report["displayLink"] = ["error": error.localizedDescription]
+            try writeReport()
+            throw error
+        }
+        try writeReport()
     }
 
     private static func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
     private static func ms(_ start: UInt64) -> Double { Double(now() - start) / 1e6 }
 
-    private static func summary(_ values: [Double]) -> [String: Any] {
+    static func summary(_ values: [Double]) -> [String: Any] {
         let sorted = values.sorted()
         func percentile(_ p: Double) -> Double { sorted[Int(ceil(p * Double(sorted.count))) - 1] }
         return [
