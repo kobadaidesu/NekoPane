@@ -7,6 +7,8 @@ final class ScrollProfile {
     enum Variant: String { case sampled, full, noBackdrop, singleStyle }
     static var active: ScrollProfile?
     let backgrounds: Bool
+    var walk = false
+    var interiors = 0
     var fragments = 0
     private var background = [Double]()
 
@@ -16,6 +18,7 @@ final class ScrollProfile {
 
     func reset() {
         fragments = 0
+        interiors = 0
         background.removeAll(keepingCapacity: true)
     }
 
@@ -27,7 +30,7 @@ final class ScrollProfile {
     }
 
     func report() -> [String: Any] {
-        var values: [String: Any] = ["fragments": fragments, "draws": background.count]
+        var values: [String: Any] = ["fragments": fragments, "draws": background.count, "interiors": interiors]
         if !background.isEmpty {
             values["backgroundCPUms"] = PanelPerformance.summary(background)
         }

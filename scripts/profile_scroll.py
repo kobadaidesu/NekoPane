@@ -67,7 +67,9 @@ def trial(panel, variant):
     drawing = data["drawing"]
     if drawing["draws"] <= 0 or drawing["fragments"] < 0:
         raise ValueError("No drawing observations")
-    if (drawing["fragments"] > 0) != (variant in {"sampled", "full"}):
+    if not 0 <= drawing["interiors"] <= drawing["draws"]:
+        raise ValueError("Invalid interior draw count")
+    if (drawing["fragments"] + drawing["interiors"] > 0) != (variant in {"sampled", "full"}):
         raise ValueError("Unexpected background work")
     if drawing["backgroundCPUms"]["n"] != drawing["draws"]:
         raise ValueError("Incomplete drawing observations")
