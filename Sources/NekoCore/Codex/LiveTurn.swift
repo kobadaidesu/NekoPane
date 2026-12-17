@@ -48,6 +48,7 @@ final class LiveTurn {
     }
 
     func acknowledge(_ id: String) throws {
+        guard case .starting = phase else { return }
         phase = .acknowledged(id)
         for event in early { try receive(event.method, params: event.params) }
         early.removeAll()

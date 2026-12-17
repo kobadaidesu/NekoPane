@@ -104,6 +104,8 @@ for line in sys.stdin:
         else:
             assert params["excludeTurns"]
             thread = params["threadId"]
+            if mode == "closed":
+                notify("thread/closed", threadId=thread)
             if thread == "missing":
                 send(id=packet["id"], error={"code": -32000, "message": "Thread does not exist"})
                 continue
@@ -135,6 +137,9 @@ for line in sys.stdin:
             notify("turn/started", threadId=thread, turn={"id": turn})
             delta(thread, turn, "初")
             complete(thread, turn, "初めまして")
+            reply({"turn": {"id": turn}})
+        elif text == "closed-during-start":
+            notify("thread/closed", threadId=thread)
             reply({"turn": {"id": turn}})
         elif text == "hold-before-start":
             reply({"turn": {"id": turn}})
