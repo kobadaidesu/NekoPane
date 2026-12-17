@@ -14,7 +14,27 @@ extension PanelPerformance {
         controller.perform(.newChat)
         controller.hide(restore: false)
         let opening = try await pacedInvokes(controller, screen: screen)
+        var comparisons = [[String: Any]]()
+        if ProcessInfo.processInfo.environment["NEKOPANE_COMPARE_STREAM"] == "1" {
+            guard let current = controller.session else { throw Failure("Lost the pacing session") }
+            controller.open(current, screen: screen)
+            defer {
+                controller.measureOriginalBuffer = false
+                controller.hide(restore: false)
+            }
+            for index in 0..<6 {
+                for original in index.isMultiple(of: 2) ? [true, false] : [false, true] {
+                    controller.perform(.newChat)
+                    controller.measureOriginalBuffer = original
+                    var trial = try await pacedReply(controller, scroll: scroll, screen: screen)
+                    trial["strategy"] = original ? "relative" : "deadline"
+                    trial["pair"] = index
+                    comparisons.append(trial)
+                }
+            }
+        }
         return [
+            "comparison": comparisons,
             "screenMaximumHz": screen.maximumFramesPerSecond, "scroll": movement, "warm": opening, "stream": reply,
             "method": "CADisplayLink on the main run loop. No forced drawing or CA flush. "
                 + "Targets predict display opportunities. Window updates are independent notifications. "
@@ -149,7 +169,7 @@ extension PanelPerformance {
             throw Failure("Streaming failed to follow the last line")
         }
         return [
-            "chunks": rows.count, "answerCharacters": answer.count, "peakQueuedRows": peakPending,
+            "totalCPUms": cpu.reduce(0, +), "chunks": rows.count, "answerCharacters": answer.count, "peakQueuedRows": peakPending,
             "firstRowObservedMs": observed[0], "enqueueToStorageObservationMs": summary(observed),
             "mainThreadCPUPerIntervalMs": summary(cpu), "callbackIntervalMs": summary(gaps),
             "method": "One fixed-width row per callback through ChatSession and the UI buffer. "

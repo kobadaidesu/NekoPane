@@ -33,6 +33,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var displayedPhase: ChatSession.Phase?
     private var pendingText = ""
     private var cadence = StreamCadence()
+    #if NEKOPANE_DIAGNOSTICS
+    var measureOriginalBuffer = false
+    #endif
     private var redraw: Task<Void, Never>?
     private var copied: Task<Void, Never>?
     private var noticeHandler: (() -> Void)?
@@ -285,6 +288,20 @@ final class PanelController: NSObject, NSWindowDelegate {
             resize(animated: true)
         case .delta(let chunk):
             pendingText.append(chunk)
+            #if NEKOPANE_DIAGNOSTICS
+            if measureOriginalBuffer {
+                if displayedPhase != .streaming {
+                    flushText()
+                } else if redraw == nil {
+                    let hz = min(120, max(30, panel.screen?.maximumFramesPerSecond ?? 60))
+                    redraw = Task { [weak self] in
+                        do { try await Task.sleep(for: .nanoseconds(1_000_000_000 / hz)) } catch { return }
+                        self?.flushText()
+                    }
+                }
+                return
+            }
+            #endif
             scheduleText()
         case .replace(let full):
             cancelRedraw()
