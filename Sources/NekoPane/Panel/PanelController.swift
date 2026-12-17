@@ -29,7 +29,12 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var sourceID: String?
     private var placement: PanelPlacement?
     private var shownSessionID: UUID?
-    private var renderedSessionID: UUID?
+    private weak var renderedSession: ChatSession?
+    private enum DeferredAnswer {
+        case suffix(utf8Bytes: Int)
+        case replace
+    }
+    private var deferredAnswer: DeferredAnswer?
     private var displayedPhase: ChatSession.Phase?
     private var pendingText = ""
     private var cadence = StreamCadence()
@@ -105,6 +110,10 @@ final class PanelController: NSObject, NSWindowDelegate {
             hide(restore: false)
             showSettings?()
         case .stop: session?.stop()
+        case .pageUp: pane.transcript.movePage(up: true)
+        case .pageDown: pane.transcript.movePage(up: false)
+        case .firstPage: pane.transcript.scrollToStart()
+        case .lastPage: pane.transcript.scrollToEnd()
         }
     }
 
@@ -116,6 +125,14 @@ final class PanelController: NSObject, NSWindowDelegate {
             return pane.palette.handle(event)
         }
         if let command {
+            if command.scrollsAnswer {
+                guard pane.transcript.canScroll, let field = panel.firstResponder as? NSTextView else { return false }
+                if field === pane.composer.editor {
+                    if shortcuts.shortcut(command).modifiers.isEmpty && pane.composer.canScroll { return false }
+                } else if !field.isDescendant(of: pane.transcript) {
+                    return false
+                }
+            }
             if (command == .send || command == .newline) && panel.firstResponder !== pane.composer.editor {
                 return false
             }
@@ -180,7 +197,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         opening = false
         guard visible else { return }
         if pane.showingPalette { pane.palette.close(); pane.updateVisibility() }
-        invalidatePendingText()
+        pauseRedraw()
         pane.pause()
         panel.orderOut(nil)
         if restore, let previous, !previous.isTerminated,
@@ -219,20 +236,32 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func show(_ next: ChatSession, orderingFront: Bool = false) {
-        invalidatePendingText()
+        pauseRedraw()
         clearNotice()
         if pane.showingPalette { pane.palette.close() }
         let sameChat = shownSessionID == next.id
         shownSessionID = next.id
-        if renderedSessionID != next.id {
+        if renderedSession !== next {
             pane.transcript.reset()
             for turn in next.exchanges {
                 pane.transcript.beginTurn(question: turn.question.text)
                 pane.transcript.append(turn.answer)
                 if turn.outcome != .generating { pane.transcript.finish() }
             }
-            renderedSessionID = next.id
+            renderedSession = next
+        } else if let deferredAnswer, let turn = next.exchanges.last {
+            switch deferredAnswer {
+            case .suffix(let bytes):
+                let answer = turn.answer
+                let tail = bytes == answer.utf8.count
+                    ? answer : String(decoding: answer.utf8.suffix(bytes), as: UTF8.self)
+                pane.transcript.append(tail)
+            case .replace:
+                pane.transcript.replaceAnswer(turn.answer)
+            }
+            if turn.outcome != .generating { pane.transcript.finish() }
         }
+        deferredAnswer = nil
         let editor = pane.composer.editor
         if !sameChat || (!editor.hasMarkedText() && editor.string != next.draft) {
             pane.composer.load(next.draft)
@@ -267,8 +296,16 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func handle(_ update: ChatSession.Update, from source: ChatSession) {
-        guard visible, session === source, source.id == shownSessionID else {
-            if source.id == renderedSessionID { renderedSessionID = nil }
+        guard visible, session === source, source === renderedSession else {
+            if source === renderedSession {
+                switch update {
+                case .began: renderedSession = nil
+                case .delta(let chunk): deferText(chunk)
+                case .replace: deferredAnswer = .replace
+                case .state: break
+                case .finished: deferredAnswer = deferredAnswer ?? .suffix(utf8Bytes: 0)
+                }
+            }
             if case .finished = update {
                 library.trim(via: provider)
                 didChange?()
@@ -319,9 +356,17 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func invalidatePendingText() {
+    private func deferText(_ text: String) {
+        switch deferredAnswer {
+        case .replace: break
+        case .suffix(let bytes): deferredAnswer = .suffix(utf8Bytes: bytes + text.utf8.count)
+        case nil: deferredAnswer = .suffix(utf8Bytes: text.utf8.count)
+        }
+    }
+
+    private func pauseRedraw() {
         cadence = StreamCadence()
-        if !pendingText.isEmpty { renderedSessionID = nil }
+        if !pendingText.isEmpty { deferText(pendingText) }
         cancelRedraw()
     }
 

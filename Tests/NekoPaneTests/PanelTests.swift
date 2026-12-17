@@ -14,14 +14,17 @@ func sendButtonAction(_ button: NSButton) throws {
 
 private actor ScriptedAnswer: AnswerProvider {
     private(set) var questions: [String] = []
+    private let opening: String
     private var held: CheckedContinuation<Void, Error>?
     private var began = false
     private var wait: CheckedContinuation<Void, Never>?
 
+    init(opening: String = "First ") { self.opening = opening }
+
     func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
         questions.append(request.text)
         await emit(.thread(request.threadID ?? "thread"))
-        await emit(.delta("First "))
+        await emit(.delta(opening))
         if questions.count == 1 {
             began = true
             wait?.resume()
@@ -120,6 +123,51 @@ struct PanelTests {
         #expect(chat.exchanges.count == 2)
     }
 
+    @Test func hidingWhileReadingAnAnswerPreservesTheSelectionAndScrollPosition() async throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let opening = String(repeating: "本文 🐈\n", count: 6) + "ここを読む\n"
+            + String(repeating: "次の段落\n", count: 300) + "First "
+        let provider = ScriptedAnswer(opening: opening)
+        let library = ChatLibrary(store: nil)
+        let controller = PanelController(
+            library: library, provider: provider, shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        let chat = library.newChat(in: .temporary(UUID()))
+        let screen = try #require(NSScreen.main)
+        let reply = try #require(chat.send(Question("説明して"), via: provider))
+        defer { chat.stop(); controller.hide(restore: false) }
+        await provider.waitForFirst()
+        controller.open(chat, screen: screen)
+        controller.perform(.pin)
+        let transcript = controller.pane.transcript
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        controller.panel.displayIfNeeded()
+        let scroll = try #require(transcript.subviews.compactMap { $0 as? NSScrollView }.first)
+        let text = try #require(scroll.documentView as? NSTextView)
+        let selection = (text.string as NSString).range(of: "ここを読む")
+        try #require(selection.location != NSNotFound)
+        text.setSelectedRange(selection)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 80))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let before = scroll.documentVisibleRect
+        try #require(before.height > 0 && before.minY > 0 && before.maxY < text.bounds.maxY - 100)
+        let visible = text.string
+        controller.hide(restore: false)
+        await provider.finish()
+        await reply.value
+        #expect(!controller.visible && text.string == visible)
+
+        controller.open(chat, screen: screen)
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        controller.panel.displayIfNeeded()
+        #expect(controller.pinned && controller.visible)
+        #expect(text.string == "説明して\n" + opening + "and last.\n\n" + String(repeating: "回答\n", count: 40))
+        #expect(text.selectedRange() == selection)
+        #expect(abs(scroll.documentVisibleRect.minY - before.minY) < 1)
+    }
+
     @Test func reopeningPreservesAnUnsentSelectionButANewChatHasNoUndoHistory() throws {
         _ = NSApplication.shared
         let name = UUID().uuidString
@@ -209,6 +257,70 @@ struct PanelTests {
         #expect(editor.hasMarkedText() && editor.string == "へんかん")
         editor.unmarkText()
         #expect(session.exchanges.count == 4)
+    }
+
+    @Test func readingWithPageKeysLeavesTheDraftAndItsSelectionAlone() async throws {
+        _ = NSApplication.shared
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let store = try HistoryStore(url: file)
+        let answer = String(repeating: "本文とサンプルコードを確認してください。\n", count: 500)
+        let turn = Exchange(question: Question("説明して"), answer: answer, outcome: .complete)
+        try await store.save(turn, in: UUID(), scope: .global, threadID: nil)
+        let library = ChatLibrary(store: store)
+        let loaded = await library.open(.saved(.global))
+        let chat = try #require(loaded)
+        let keys = Shortcuts(defaults: defaults)
+        let controller = PanelController(library: library, provider: ScriptedAnswer(), shortcuts: keys, defaults: defaults)
+        let screen = try #require(NSScreen.main)
+        controller.open(chat, screen: screen)
+        defer { controller.hide(restore: false) }
+        let panel = controller.panel
+        let editor = controller.pane.composer.editor
+        let view = controller.pane.transcript
+        let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+        let draft = "もう一度 🐈"
+        let selection = NSRange(location: 2, length: 2)
+        editor.insertText(draft, replacementRange: editor.selectedRange())
+        editor.setSelectedRange(selection)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        let bottom = scroll.documentVisibleRect.minY
+        try #require(bottom > 2 * scroll.documentVisibleRect.height)
+        try key(116, "\u{F72C}", panel, flags: .function)
+        let earlier = scroll.documentVisibleRect.minY
+        #expect(earlier < bottom && earlier > bottom - scroll.documentVisibleRect.height)
+        try key(115, "\u{F729}", panel, flags: .function)
+        #expect(abs(scroll.documentVisibleRect.minY) < 1)
+        try key(121, "\u{F72D}", panel, flags: .function)
+        let later = scroll.documentVisibleRect.minY
+        #expect(later > 0 && later < scroll.documentVisibleRect.height)
+        try key(119, "\u{F72B}", panel, flags: .function)
+        #expect(scroll.documentVisibleRect.minY > earlier)
+        #expect(editor.string == draft && chat.draft == draft)
+        #expect(editor.selectedRange() == selection && panel.firstResponder === editor)
+
+        let home = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0, windowNumber: panel.windowNumber,
+            context: nil, characters: "\u{F729}", charactersIgnoringModifiers: "\u{F729}", isARepeat: false, keyCode: 115))
+        editor.setMarkedText("へんかん", selectedRange: NSRange(location: 0, length: 4), replacementRange: selection)
+        try #require(editor.hasMarkedText())
+        #expect(panel.handleKey?(home) == false)
+        editor.unmarkText()
+        editor.insertText(String(repeating: "下書き\n", count: 40), replacementRange: editor.selectedRange())
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        try #require(controller.pane.composer.canScroll)
+        #expect(panel.handleKey?(home) == false)
+        try keys.set(Shortcut(115, .control), for: .firstPage)
+        try key(115, "\u{F729}", panel, flags: [.control, .function])
+        #expect(abs(scroll.documentVisibleRect.minY) < 1)
+        #expect(panel.firstResponder === editor && chat.exchanges == [turn])
     }
 
     @Test func compositionStaysInTheDraftWhenThePanelRefreshes() throws {

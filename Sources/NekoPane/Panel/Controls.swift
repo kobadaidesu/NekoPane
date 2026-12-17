@@ -74,6 +74,7 @@ final class Composer: NSView, NSTextViewDelegate {
     var changed: ((String) -> Void)?
     var canSend = false
     var generating = false
+    var canScroll: Bool { !editor.string.isEmpty && editor.bounds.height > scroll.contentSize.height + 1 }
 
     override init(frame: NSRect) {
         super.init(frame: frame)

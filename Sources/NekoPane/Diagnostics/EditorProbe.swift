@@ -5,6 +5,9 @@ import NekoCore
 
 @MainActor
 enum EditorProbe {
+    private static let otherDraft = "Unsent context draft"
+    private static let otherAttachment = "Synthetic attachment"
+
     private struct Failure: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }
@@ -17,6 +20,85 @@ enum EditorProbe {
             guard ContinuousClock.now < deadline else { throw Failure(message) }
             try await Task.sleep(for: .milliseconds(12))
         }
+    }
+
+    private static func visitContextApp(in root: URL, id: String, controller: PanelController,
+                                        original: ChatSession) async throws -> ChatSession {
+        let url = root.appendingPathComponent("Context.app", isDirectory: true)
+        let fixture = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard fixture.isDirectory == true, fixture.isSymbolicLink == false else {
+            throw Failure("Expected a local context app directory")
+        }
+        guard id.hasPrefix("org.nekopane.tests.Context."), Bundle(url: url)?.bundleIdentifier == id else {
+            throw Failure("Unexpected fixture bundle identifier")
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        config.createsNewApplicationInstance = true
+        config.addsToRecentItems = false
+        config.promptsUserIfNeeded = false
+        config.environment = ["HOME": root.appendingPathComponent("context-home").path, "TMPDIR": root.path]
+        let helper = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        let close = root.appendingPathComponent("context-close")
+        defer { if !helper.isTerminated { try? Data().write(to: close, options: .atomic) } }
+        func frontmost() -> Bool {
+            !helper.isTerminated && NSWorkspace.shared.frontmostApplication?.processIdentifier == helper.processIdentifier
+        }
+        try await wait("The context window did not acquire focus") {
+            frontmost() && FileManager.default.fileExists(atPath: root.appendingPathComponent("context-ready").path)
+        }
+        guard helper.bundleIdentifier == id, helper.bundleURL?.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
+        else { throw Failure("Unexpected context app") }
+
+        controller.invoke()
+        let editor = controller.pane.composer.editor
+        try await wait("Panel did not open over the context window") {
+            controller.visible && controller.panel.isKeyWindow && controller.panel.firstResponder === editor
+        }
+        guard let other = controller.session, other.id != original.id, other.context == .saved(.app(id)),
+              other.threadID == nil, other.exchanges.isEmpty, controller.pane.transcript.displayedText.isEmpty,
+              other.draft.isEmpty, editor.string.isEmpty, other.selection == nil, controller.pane.removeAttachment.isHidden,
+              let undo = editor.undoManager, !undo.canUndo, !undo.canRedo else {
+            throw Failure("The other app inherited editor content")
+        }
+
+        other.selection = otherAttachment
+        controller.show(other)
+        guard !controller.pane.removeAttachment.isHidden else { throw Failure("Other attachment not visible") }
+        guard editor.undoManager === undo, undo.isUndoRegistrationEnabled, editor.allowsUndo else {
+            throw Failure("Composer has no active undo manager")
+        }
+        guard undo.groupingLevel == 0 else { throw Failure("Open undo group before other draft") }
+        let automatic = undo.groupsByEvent
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = automatic }
+        func append(_ text: String) throws {
+            let range = NSRange(location: editor.string.utf16.count, length: 0)
+            undo.beginUndoGrouping()
+            defer { undo.endUndoGrouping() }
+            guard let storage = editor.textStorage, editor.shouldChangeText(in: range, replacementString: text) else {
+                throw Failure("Composer declined the draft edit")
+            }
+            storage.replaceCharacters(in: range, with: text)
+            editor.didChangeText()
+            editor.breakUndoCoalescing()
+        }
+        try append(otherDraft)
+        guard other.draft == otherDraft && editor.string == otherDraft else { throw Failure("Lost first draft edit") }
+        guard undo.canUndo else { throw Failure("First draft edit has no undo action") }
+        try append("!")
+        guard other.draft == otherDraft + "!" && editor.string == other.draft else { throw Failure("Lost second edit") }
+        undo.undo()
+        try await wait("The draft needs both Undo and Redo before switching") {
+            other.draft == otherDraft && editor.string == otherDraft && undo.canUndo && undo.canRedo
+        }
+        controller.hide()
+        try await wait("Hiding did not restore the context window") { !controller.visible && frontmost() }
+        try Data().write(to: close, options: .atomic)
+        try await wait("The context app did not quit cleanly") {
+            helper.isTerminated && FileManager.default.fileExists(atPath: root.appendingPathComponent("context-closed").path)
+        }
+        return other
     }
 
     static func run(_ app: NekoDelegate, output: URL) async throws {
@@ -142,19 +224,40 @@ enum EditorProbe {
                 && transcript.displayedText.contains("登録した時点")
         }
         let original = transcript.displayedText
+        let exchanges = chat.exchanges
         try await dismiss()
         try Data().write(to: root.appendingPathComponent("hidden"), options: .atomic)
         try await wait("VS Code could not confirm the selection after Escape") { snapshot("after") }
+        var other: ChatSession?
+        if let id = env["NEKOPANE_CONTEXT_ID"] {
+            other = try await visitContextApp(in: root, id: id, controller: controller, original: chat)
+            if !editorIsFrontmost(), !code.isTerminated { code.activate(options: []) }
+        }
         try await show()
-        guard controller.session?.id == chat.id, !chat.saveFailed, transcript.displayedText == original,
-              received == (canPost ? 2 : 0) else { throw Failure("Reopening lost the conversation") }
-        try await dismiss()
-        let report: [String: Any] = [
+        guard let reopened = controller.session, reopened.id == chat.id, !reopened.saveFailed,
+              transcript.displayedText == original, received == (canPost ? 2 : 0)
+        else { throw Failure("Reopening lost the conversation") }
+        var report: [String: Any] = [
             "context": bundle, "registered": controller.shortcuts.label(.toggle),
             "invocation": canPost ? "CGEvent" : "PanelController.invoke (no event posting permission)",
             "hotKeyEvents": received, "turns": chat.exchanges.count, "chunks": DemoProvider.parts.count,
             "inputHeightPt": Double(collapsed), "answerHeightPt": Double(answered)
         ]
+        if let other {
+            let checks = [
+                "differentChatID": other.id != reopened.id,
+                "differentAppContext": other.context != reopened.context && reopened.context == .saved(.app(bundle)),
+                "noOtherTurns": other.exchanges.isEmpty && other.threadID == nil && !other.busy,
+                "originalRestored": reopened.threadID == thread && reopened.exchanges == exchanges,
+                "draftIsolated": other.draft == otherDraft && reopened.draft.isEmpty && editor.string.isEmpty,
+                "attachmentIsolated": other.selection == otherAttachment && reopened.selection == nil
+                    && controller.pane.removeAttachment.isHidden,
+                "undoCleared": editor.undoManager?.canUndo == false && editor.undoManager?.canRedo == false
+            ]
+            if let failure = checks.first(where: { !$0.value }) { throw Failure("App switch failed: \(failure.key)") }
+            report["appSwitch"] = checks
+        }
+        try await dismiss()
         try JSONSerialization.data(withJSONObject: report).write(to: output, options: .atomic)
         if canPost {
             try await wait("Missing final selection snapshot") { snapshot("reopened") }

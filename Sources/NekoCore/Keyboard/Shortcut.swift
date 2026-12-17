@@ -22,8 +22,12 @@ public struct Shortcut: Hashable, Codable, Sendable {
 
 public enum Command: String, CaseIterable, Sendable {
     case toggle, attach, send, newline, hide, copyAndHide, newChat, pin, previous, next, palette, settings, stop
+    case pageUp, pageDown, firstPage, lastPage
 
     public var isGlobal: Bool { self == .toggle || self == .attach }
+    public var scrollsAnswer: Bool {
+        self == .pageUp || self == .pageDown || self == .firstPage || self == .lastPage
+    }
 
     public var title: String {
         switch self {
@@ -40,6 +44,10 @@ public enum Command: String, CaseIterable, Sendable {
         case .palette: "Command palette"
         case .settings: "Settings"
         case .stop: "Stop generating"
+        case .pageUp: "Scroll conversation up one page"
+        case .pageDown: "Scroll conversation down one page"
+        case .firstPage: "Scroll to the start of the conversation"
+        case .lastPage: "Scroll to the latest reply"
         }
     }
 
@@ -58,6 +66,10 @@ public enum Command: String, CaseIterable, Sendable {
         case .palette: Shortcut(40, .command)
         case .settings: Shortcut(43, .command)
         case .stop: Shortcut(47, .command)
+        case .pageUp: Shortcut(116)
+        case .pageDown: Shortcut(121)
+        case .firstPage: Shortcut(115)
+        case .lastPage: Shortcut(119)
         }
     }
 }
@@ -102,7 +114,7 @@ public struct ShortcutMap: Sendable {
             return localCommand(for: Shortcut(36, shortcut.modifiers), composing: composing, repeating: repeating)
         }
         guard let match, !match.isGlobal else { return nil }
-        if repeating && match != .previous && match != .next && match != .newline { return nil }
+        if repeating && ![.previous, .next, .newline, .pageUp, .pageDown].contains(match) { return nil }
         return match
     }
 
@@ -113,6 +125,7 @@ public struct ShortcutMap: Sendable {
               modifiers.isSubset(of: [.command, .shift, .control, .option]) else {
             throw ShortcutError.unsupported
         }
+        if command.scrollsAnswer && modifiers.isEmpty && [115, 116, 119, 121].contains(code) { return }
         if modifiers.intersection([.command, .control, .option]).isEmpty,
            command.isGlobal || ![36, 53, 76].contains(code) {
             throw ShortcutError.modifierRequired
