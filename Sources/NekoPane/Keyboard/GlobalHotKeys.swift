@@ -33,7 +33,7 @@ final class GlobalHotKeys {
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
         }
         InstallEventHandler(
-            GetApplicationEventTarget(), receiveHotKey, UInt32(types.count), &types,
+            GetApplicationEventTarget(), receiveHotKey, types.count, &types,
             Unmanaged.passUnretained(receiver).toOpaque(), &handler
         )
     }
