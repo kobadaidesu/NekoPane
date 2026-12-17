@@ -30,8 +30,9 @@ jobs:
           xcodebuild -version
           swift --version
           mkdir -p dist/evidence
-          echo "PANEL=$(scripts/diagnostics.sh)" >> "$GITHUB_ENV"
-          test -x "$(swift build --scratch-path .build/diagnostics -c release --show-bin-path)/NekoPane"
+          panel=$(scripts/diagnostics.sh)
+          test -x "$panel"
+          echo "PANEL=$panel" >> "$GITHUB_ENV"
       - name: Exercise a Go question and a follow-up
         id: demo
         run: '"$PANEL" --screenshots dist/evidence/demo -AppleLanguages "(ja)"'
@@ -42,7 +43,7 @@ jobs:
         run: |
           "$PANEL" --panel-performance dist/evidence/panel.json
           cat dist/evidence/panel.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: panel-evidence
