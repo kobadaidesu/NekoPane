@@ -276,7 +276,7 @@ private struct Preferences: View {
                     Spacer()
                     if options.busy {
                         ProgressView().controlSize(.small)
-                            .accessibilityLabel(Text(localized("Connecting to Codex", "Codex に接続中")))
+                            .accessibilityLabel(Text(localized("Working…", "処理中…")))
                     }
                 }
                 HStack {
