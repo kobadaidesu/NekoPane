@@ -54,7 +54,7 @@ The socket run waits for the endpoint, performs the [WebSocket handshake](https:
 
 ## Recheck the CLI versions
 
-On the same Linux host, we repeated `--compare --runs 11` with the installed CLI and the version pinned in [Mac CI](../scripts/ci-codex.sh). Both transports verified 22 turns per version, including interruption and resumption. The four storage and failure tests also passed on each CLI. The numbers below are **median / p95 in milliseconds**, with 11 observations per row. The p95 is the slowest trial. The local provider supplies deterministic text and a simulated environment. These timings cannot predict model latency.
+On the same Linux host, we repeated `--compare --runs 11` with the installed CLI and the version pinned in [Mac CI](../scripts/ci-codex.sh). Each transport verified 11 completed turns and 11 interrupted turns per version, for 88 turns in all. The four storage and failure tests also passed on each CLI. The numbers below are **median / p95 in milliseconds**, with 11 observations per row. The p95 is the slowest trial. The local provider supplies deterministic text and a simulated environment. These timings cannot predict model latency.
 
 | CLI | Transport | First local delta | Disconnect through resume |
 | --- | --- | ---: | ---: |
