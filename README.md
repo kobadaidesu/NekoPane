@@ -55,6 +55,10 @@ The panel grows into a scrollable, selectable transcript with Markdown headings,
 | ⌘ K | Search commands or open conversation history |
 | ⌘ , | Open settings |
 | ⌘ . | Stop generating and keep the partial answer |
+| Page Up / Page Down | Read a page at a time without moving the cursor in your draft |
+| Home / End | Go to the start or end of the conversation. End resumes following new text. |
+
+On a MacBook, use **fn + ↑ / ↓** for a page and **fn + ← / →** for the start and end. When a long draft needs its own scrollbar, these keys scroll the draft.
 
 Change any binding in **Settings → Shortcuts**. If another app owns a global shortcut, an exclamation mark replaces the cat in the menu bar and the Shortcuts pane opens. Record a different combination there. NekoPane leaves other apps’ settings intact. The input method gets Return and Esc first during composition. Hiding the panel lets an answer finish in the background.
 

@@ -14,6 +14,7 @@ final class TranscriptView: NSView, NSTextViewDelegate {
     private var cappedSize: NSSize?
 
     var displayedText: String { text.string }
+    var canScroll: Bool { !isHidden && bounds.height > 0 && text.bounds.height > scroll.contentSize.height + 1 }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -107,6 +108,25 @@ final class TranscriptView: NSView, NSTextViewDelegate {
         let measured = ceil(manager.usageBoundsForTextContainer.maxY) + 2 * TranscriptStyle.margin.height
         cappedSize = measured >= limit ? size : nil
         return min(measured, limit)
+    }
+
+    func movePage(up: Bool) {
+        let viewport = scroll.documentVisibleRect
+        let step = max(1, viewport.height - 28)
+        let y = viewport.minY + (up ? -step : step)
+        if !up && y + viewport.height >= text.bounds.maxY {
+            scrollToEnd()
+        } else {
+            moveTo(y: max(0, y))
+        }
+    }
+
+    func scrollToStart() { moveTo(y: 0) }
+
+    private func moveTo(y: CGFloat) {
+        follow = false
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     func scrollToEnd() {
