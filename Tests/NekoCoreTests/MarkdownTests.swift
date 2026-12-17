@@ -118,3 +118,37 @@ private func styledText(_ line: MarkdownLine, _ style: MarkdownSpan.Style) -> [S
     #expect(lines.first?.spans.last?.range == NSRange(location: 19_999, length: 1))
     #expect(lines.last?.text == "last")
 }
+
+@Test func codeCommentsKeepUnicodeRangesAndRespectTheFenceLanguage() {
+    let lines = parse([
+        "~~~go\nif(_run2(42)) // 変数 👩🏽‍💻\n~~~\n~~~Py\nreturn n // 2 # 猫 🐈\n~~~\n"
+    ])
+    #expect(styledText(lines[1], .keyword) == ["if"])
+    #expect(styledText(lines[1], .function) == ["_run2"])
+    #expect(styledText(lines[1], .number) == ["42"])
+    #expect(styledText(lines[1], .comment) == ["// 変数 👩🏽‍💻"])
+    #expect(styledText(lines[4], .keyword) == ["return"])
+    #expect(styledText(lines[4], .number) == ["2"])
+    #expect(styledText(lines[4], .comment) == ["# 猫 🐈"])
+}
+
+@Test func codeRespectsQuotedMarkersAndNumberBoundaries() {
+    let lines = parse([
+        "~~~swift\nlet x = f(12.34, 0xff, 2x, 7_8)\ncafe\u{301}(9)\n\"//\" /* 99 */ // 🐈\n~~~"
+    ])
+    #expect(styledText(lines[1], .number) == ["12.34"])
+    #expect(styledText(lines[2], .function) == ["cafe\u{301}"])
+    #expect(styledText(lines[3], .string) == ["\"//\""])
+    #expect(styledText(lines[3], .comment) == ["/* 99 */", "// 🐈"])
+}
+
+@Test func longCodeKeepsTheFinalCallAndItsComment() throws {
+    let identifier = String(repeating: "a", count: 100_000)
+    let lines = parse(["~~~swift\n", identifier, "(\"猫\", 1.5) // 🐈\n~~~\n"])
+    let code = try #require(lines.first { $0.kind == .code })
+    #expect(code.spans.first?.style == .function)
+    #expect(code.spans.first?.range == NSRange(location: 0, length: identifier.utf16.count))
+    #expect(styledText(code, .string) == ["\"猫\""])
+    #expect(styledText(code, .number) == ["1.5"])
+    #expect(styledText(code, .comment) == ["// 🐈"])
+}

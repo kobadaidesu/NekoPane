@@ -163,11 +163,28 @@ A [diagnostic run](https://github.com/kobadaidesu/NekoPane/actions/runs/50064251
 | Entire invocation through key-editor readiness | **52.25 / 232.07** |
 | Entire invocation through submission | **54.74 / 232.19** |
 
-Parsing was the longest interval in nine trials. Parsing, styling and transfer together took a median of 24.51 ms, or 45.2% of time to submission when computing the share within each trial. The first trial took 232.19 ms, including 173.37 ms between ordering the panel front and observing the key editor. That interval includes callbacks and scheduling. These wall clocks cannot assign all of it to keyboard focus. AppKit can also lay out and draw inside earlier calls.
+Parsing was the longest interval in nine trials. Parsing, styling and transfer together took 24.51 ms at p50. Their share of time to submission was 45.2% at p50, computed within each trial. The first trial took 232.19 ms, including 173.37 ms between ordering the panel front and observing the key editor. That interval includes callbacks and scheduling. These wall clocks cannot assign all of it to keyboard focus. AppKit can also lay out and draw inside earlier calls.
 
 In a [second run](https://github.com/kobadaidesu/NekoPane/actions/runs/50065635278), submission took 75.60 / 202.10 ms. Parsing and resizing each led in five reopens. That job reported a [separate leak finding](../Benchmarks/leaks.md#why-we-keep-the-differential-gate). In a [repeat on main](https://github.com/kobadaidesu/NekoPane/actions/runs/50066401752), submission took 80.13 / 332.96 ms. Resizing led in six trials, parsing in three and the interval after bringing the panel forward in one. Across all three jobs, a faster parser alone cannot bring every case below 50 ms.
 
 To repeat, run `"$(scripts/diagnostics.sh)" --panel-performance /tmp/nekopane-panel.json` on a disposable Mac desktop with a fresh output path. Read `reply.replayPhaseOrder` and `reply.replaySamples`. The normal build excludes these marks.
+
+### Scanning code in a fully unseen answer
+
+The [scanner](../Sources/NekoCore/Markdown/MarkdownStyles.swift) recognizes simple ASCII identifiers, integers and line comments directly. Quoted strings, decimals and non-ASCII words send the entire line through the existing regular expression. This keeps the ranges in UTF-16 units even when a comment contains Japanese text or emoji.
+
+In [one Mac process](https://github.com/kobadaidesu/NekoPane/actions/runs/50067609717) we alternated the original expression (A) and the scanner with fallback (B). After ten visible and ten hidden trials, we ran twelve blocks of ABBA. Each of these [48 reopens](measurements/scanner.tsv) had a new question and 100,000 characters delivered entirely while hidden. The fixture contains 4,000 code rows and 11,997 syntax spans. The probe checked the active session, selected strategy, answer, copyable code and final marker.
+
+| 24 adjacent pairs | Expression only | Scanner with fallback | Pairs faster with scanner |
+| --- | ---: | ---: | ---: |
+| Parse and locate syntax spans | 21.89 / 32.83 | 4.68 / 7.38 | 24 |
+| Style the text | 5.40 / 8.50 | 5.50 / 8.21 | 14 |
+| Entire invocation through key-editor readiness | 65.31 / 99.76 | 45.65 / 71.90 | 23 |
+| Entire invocation through submission | 71.81 / 101.45 | 51.49 / 80.96 | 23 |
+
+Submission exceeded 50 ms in 24 control trials and 14 scanner trials. This fixture favors the scanner. A line full of decimals incurs a preliminary check and still needs the expression. The [regression test](../Tests/NekoCoreTests/MarkdownTests.swift) for a 100,000-character identifier followed by a quoted argument covers a separate ICU limit. We changed the repeated word class to `[\w]*` after this comparison. That case does not occur in the timed fixture.
+
+To reproduce the pairs, run the panel command above at [the comparison commit](https://github.com/kobadaidesu/NekoPane/commit/13b272618635b1bc205566518e4a2370418b3149) and read `reply.tokenComparison`. The current app has no strategy switch.
 
 ### Reopening while a reply finishes
 
