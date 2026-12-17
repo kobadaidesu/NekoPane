@@ -23,7 +23,7 @@ open dist/NekoPane.app
 2. Click **Sign in with ChatGPT** and finish in your browser. Return to Settings and click **Refresh** if needed. Codex keeps a separate login for NekoPane in Keychain. Your plan’s limits apply.
 3. In VS Code, press **⌥ Space** and ask “In what order do deferred calls run in Go?” Press **Return**, then ask a follow-up. Scroll up to read earlier lines while the rest arrives. Press **Esc** to return to your editor. Open the panel again to continue.
 
-If 0.1.0 shows `persist_failed` with `A default keychain could not be found` after sign-in, quit NekoPane from the menu bar, replace the app with 0.1.1 or later and sign in again. Keep your history and existing keychain.
+If the browser shows `persist_failed` with `A default keychain could not be found`, quit NekoPane from the menu bar and install 0.1.2 or later. Check the version in the cat menu. In **Settings → ChatGPT**, choose **Sign in for this session** if your organization permits it. Complete the new browser sign-in. Codex keeps the login in memory and stays running while hidden. Sign out or quit to clear it. If Codex restarts, sign in again. Your history settings stay the same.
 
 The [build guide](docs/Release.md) covers universal ZIP and DMG files. Development builds use an ad hoc signature. Gatekeeper may block downloaded copies. Build locally from a checkout you trust.
 

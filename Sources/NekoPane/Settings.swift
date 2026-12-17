@@ -34,14 +34,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func present(tab: PreferencesTab, login: Bool) {
+    func present(tab: PreferencesTab) {
         options.reload()
         options.tab = tab
         NSApp.activate()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
-        if login { options.login() }
-        else if tab == .account { options.refreshAccount() }
+        if tab == .account { options.refreshAccount() }
     }
 
     func checkLoginOnReturn() {
@@ -71,10 +70,14 @@ private final class Options: ObservableObject {
     @Published var petMessage = ""
     @Published var path = ""
     @Published var accountMessage = ""
-    @Published var signedIn = false
+    @Published var signedIn = false {
+        didSet { app.loadedPanel?.accountChanged(signedIn: signedIn) }
+    }
     @Published var busy = false
     @Published var waitingForLogin = false
-    private var expiry: Task<Void, Never>?
+    private var completion: Task<Void, Never>?
+    private var loginIssue: String?
+    private var refreshAfterOperation = false
 
     init(app: NekoDelegate) {
         self.app = app
@@ -145,6 +148,7 @@ private final class Options: ObservableObject {
     func useCLI(_ url: URL?) {
         run {
             try await self.app.selectCLI(url)
+            self.endLogin()
             self.signedIn = false
             self.models = []
             self.reload()
@@ -152,27 +156,65 @@ private final class Options: ObservableObject {
         }
     }
 
-    func login() {
+    private func endLogin(issue: String? = nil) {
+        waitingForLogin = false
+        completion?.cancel()
+        completion = nil
+        loginIssue = issue
+        if let issue { accountMessage = issue }
+    }
+
+    func login(storage: CodexLoginStorage = .keyring) {
+        guard !signedIn, !waitingForLogin else { return }
         run {
-            let url = try await self.app.cli.startLogin()
-            guard NSWorkspace.shared.open(url) else { throw ChatFailure.authentication }
+            self.endLogin()
+            let login = try await self.app.beginLogin(storage: storage)
+            guard NSWorkspace.shared.open(login.url) else {
+                await self.app.cli.cancelLogin()
+                self.accountMessage = localized("Couldn’t open the sign-in page. Check your default browser.",
+                                                "ログイン画面を開けません。既定のブラウザを確認してください。")
+                return
+            }
             self.waitingForLogin = true
             self.accountMessage = localized("Finish signing in with your browser, then return here.",
                                             "ブラウザでログインを完了してから、この画面に戻ってください。")
-            self.expiry?.cancel()
-            self.expiry = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(300)) } catch { return }
-                guard let self else { return }
-                self.waitingForLogin = false
-                self.app.scheduleShutdown()
+            self.completion = Task { [weak self] in
+                var events = login.completion.makeAsyncIterator()
+                let success = await events.next()
+                guard !Task.isCancelled, let self else { return }
+                if success == true {
+                    self.endLogin()
+                    if self.busy { self.refreshAfterOperation = true }
+                    else { self.refreshAccount() }
+                } else if success == nil {
+                    self.endLogin(issue: localized("Sign-in ended. Try again.",
+                                                   "ログインの待ち受けが終了しました。もう一度お試しください。"))
+                    self.app.scheduleShutdown()
+                } else {
+                    let issue = storage == .keyring
+                        ? localized("Sign-in failed. If Keychain is unavailable, try Sign in for this session.",
+                                    "ログインできませんでした。キーチェーンが使えない場合は「今回だけログイン」をお試しください。")
+                        : localized("Sign-in failed. Check the browser message and your workspace’s access to Codex.",
+                                    "ログインできませんでした。ブラウザの表示と組織の Codex 利用設定を確認してください。")
+                    self.endLogin(issue: issue)
+                    self.app.scheduleShutdown()
+                }
             }
+        }
+    }
+
+    func cancelLogin() {
+        run {
+            self.endLogin()
+            await self.app.cli.cancelLogin()
+            try await self.readAccount()
         }
     }
 
     func logout() {
         run {
             try await self.app.signOut()
-            self.waitingForLogin = false
+            self.endLogin()
             self.signedIn = false
             self.models = []
             self.setModel("")
@@ -194,13 +236,15 @@ private final class Options: ObservableObject {
         guard !path.isEmpty else { throw ChatFailure.unavailable }
         signedIn = try await app.cli.isSignedIn()
         if signedIn {
-            waitingForLogin = false
-            expiry?.cancel()
-            accountMessage = localized("Signed in with ChatGPT", "ChatGPT にログイン済み")
+            endLogin()
+            accountMessage = app.cli.storage == .ephemeral
+                ? localized("Signed in for this session", "ChatGPT にログイン済み（今回のみ）")
+                : localized("Signed in with ChatGPT", "ChatGPT にログイン済み")
             models = try await app.cli.models()
             if !models.contains(currentModel) { setModel("") }
         } else if !waitingForLogin {
-            accountMessage = localized("Sign in to use your ChatGPT plan.", "ChatGPT にログインしてください。")
+            models = []
+            accountMessage = loginIssue ?? localized("Sign in to use your ChatGPT plan.", "ChatGPT にログインしてください。")
         }
     }
 
@@ -210,6 +254,10 @@ private final class Options: ObservableObject {
         Task {
             defer {
                 busy = false
+                if refreshAfterOperation {
+                    refreshAfterOperation = false
+                    refreshAccount()
+                }
                 app.scheduleShutdown()
             }
             do { try await operation() }
@@ -217,8 +265,8 @@ private final class Options: ObservableObject {
                 accountMessage = localized("Finish generating and start a new chat to end your temporary session first.",
                                            "生成を終了してください。一時チャットは新規会話を開始すると終了します。")
             } catch ChatFailure.protocolError {
-                accountMessage = localized("Check the Codex version. Keep the NekoPane profile free of custom instructions.",
-                                           "Codex のバージョンを確認し、NekoPane の専用設定に独自の指示を置かないでください。")
+                accountMessage = localized("Check your Codex version and whether your organization allows these sign-in settings.",
+                                           "Codex のバージョンと、組織で許可されているログイン設定を確認してください。")
             } catch {
                 accountMessage = localized("Couldn’t connect to Codex. Check the executable and try again.",
                                            "Codex に接続できません。実行ファイルを確認して再試行してください。")
@@ -295,9 +343,14 @@ private struct Preferences: View {
                 HStack {
                     if options.signedIn {
                         Button(localized("Sign out", "ログアウト"), action: options.logout)
+                    } else if options.waitingForLogin {
+                        Button(localized("Cancel sign-in", "ログインをキャンセル"), action: options.cancelLogin)
                     } else {
-                        Button(localized("Sign in with ChatGPT", "ChatGPT でログイン"), action: options.login)
+                        Button(localized("Sign in with ChatGPT", "ChatGPT でログイン")) { options.login() }
                             .disabled(options.path.isEmpty)
+                        Button(localized("Sign in for this session", "今回だけログイン")) {
+                            options.login(storage: .ephemeral)
+                        }.disabled(options.path.isEmpty)
                     }
                     Button(localized("Refresh", "再確認"), action: options.refreshAccount)
                 }
@@ -307,8 +360,8 @@ private struct Preferences: View {
                         ForEach(options.models, id: \.self) { Text($0).tag($0) }
                     }
                 }
-                Text(localized("Codex keeps a separate sign-in for NekoPane in Keychain. Your plan’s usage limits apply.",
-                               "Codex は NekoPane 専用の認証情報をキーチェーンで管理します。プランの利用上限が適用されます。"))
+                Text(localized("The default saves your login in Keychain. A session login stays in memory and keeps Codex running until logout or quit. Your plan’s limits apply.",
+                               "通常はキーチェーンに保存します。「今回だけ」はログアウトか終了まで Codex を起動したままにし、認証情報をメモリに保持します。プランの利用上限が適用されます。"))
                     .foregroundStyle(.secondary)
             }
             Section("Codex CLI") {

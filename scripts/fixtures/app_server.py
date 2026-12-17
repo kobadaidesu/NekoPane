@@ -21,6 +21,7 @@ threads = {}
 waiting = []
 sequential = 0
 initialized = False
+session_login = False
 
 
 def send(**packet):
@@ -55,6 +56,8 @@ def configuration():
     settings["features"] = {k[9:]: v for k, v in settings.items() if k.startswith("features.")}
     settings["mcp_servers"] = {"untrusted": {}} if mode == "mcp" else {}
     settings["chatgpt_base_url"] = "https://chatgpt.com/backend-api/"
+    if mode.startswith("override-"):
+        settings["cli_auth_credentials_store"] = mode.removeprefix("override-")
     return settings
 
 
@@ -75,14 +78,41 @@ for line in sys.stdin:
     elif method == "account/read":
         if mode == "stalled":
             continue
-        reply({"account": {"type": "apiKey" if mode == "api" else "chatgpt"}})
+        if mode in ("session", "persist-failed", "pending", "callback-on-cancel") and not session_login:
+            reply({"account": None})
+        else:
+            reply({"account": {"type": "apiKey" if mode == "api" else "chatgpt"}})
     elif method == "account/login/start":
         assert params == {"type": "chatgpt"}
         url = "https://auth.openai.com/test"
         if mode == "untrusted":
             url = "https://auth.openai.com@auth.openai.com.example.invalid/"
-        reply({"authUrl": url, "type": "chatgpt", "loginId": "fixture"})
+        result = {"authUrl": url, "type": "chatgpt", "loginId": "fixture"}
+        if mode in ("session", "persist-failed"):
+            session_login = mode == "session"
+            expected = "ephemeral" if session_login else "keyring"
+            assert configuration()["cli_auth_credentials_store"] == expected
+            events = [
+                {"id": packet["id"], "result": result},
+                {"method": "account/login/completed",
+                 "params": {"loginId": "old", "success": not session_login}},
+                {"method": "account/login/completed",
+                 "params": {"loginId": "fixture", "success": session_login,
+                            "error": None if session_login else "Credentials could not be saved locally"}},
+            ]
+            print("\n".join(map(json.dumps, events)), flush=True)
+        else:
+            reply(result)
+    elif method == "account/login/cancel":
+        assert params == {"loginId": "fixture"}
+        if mode == "callback-on-cancel":
+            session_login = True
+            notify("account/login/completed", loginId="fixture", success=True)
+            reply({"status": "notFound"})
+        else:
+            reply({"status": "canceled"})
     elif method == "account/logout":
+        session_login = False
         reply({})
     elif method == "model/list":
         if mode == "cursor":

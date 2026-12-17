@@ -30,7 +30,9 @@ Open **Settings > General > Show Local History Folder** to see the app's files.
 - `Codex` holds the CLI's separate profile. Codex can retain its own saved sessions and logs.
 - `Pet.png` holds a copy of an imported [sprite sheet](docs/Pets.md). Switching to Calico can leave that file in place.
 
-macOS preferences hold the selected model, conversation mode, shortcuts, panel width, pet settings, and any CLI path you choose. Codex manages the profile's ChatGPT credentials in Keychain.
+macOS preferences hold the selected model, conversation mode, shortcuts, panel width, pet settings, and any CLI path you choose. Codex manages the profile's ChatGPT credentials in Keychain by default.
+
+**Sign in for this session** explicitly selects Codex's in-memory credential store. Codex stays running while the panel is hidden. Signing out of this session, quitting NekoPane or stopping the Codex process clears the in-memory login. This leaves any previous Keychain login alone. Your chat history follows the conversation mode you chose. NekoPane rejects unexpected credential storage modes, including file storage.
 
 Opening **Settings > ChatGPT** can start Codex to check your account and available models. Sign-in opens your browser. NekoPane has no analytics service and disables Codex analytics in its profile.
 

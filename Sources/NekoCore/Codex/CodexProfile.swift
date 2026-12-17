@@ -1,7 +1,18 @@
 import Foundation
 
+public enum CodexLoginStorage: String, Sendable {
+    case keyring, ephemeral
+}
+
 struct CodexProfile: Sendable {
     let home: URL
+    let storage: CodexLoginStorage
+
+    init(home: URL, storage: CodexLoginStorage = .keyring) {
+        self.home = home
+        self.storage = storage
+    }
+
     var workspace: URL { home.appendingPathComponent("empty", isDirectory: true) }
     var catalog: URL { home.appendingPathComponent("chat-models.json") }
 
@@ -11,9 +22,9 @@ struct CodexProfile: Sendable {
         "shell_tool", "tool_suggest", "unified_exec", "view_image"
     ]
 
-    static let arguments: [String] = {
+    var arguments: [String] {
         let overrides = [
-            "cli_auth_credentials_store=\"keyring\"", "model_provider=\"openai\"",
+            "cli_auth_credentials_store=\"\(storage.rawValue)\"", "model_provider=\"openai\"",
             "approval_policy=\"never\"", "sandbox_mode=\"read-only\"", "web_search=\"disabled\"",
             "history.persistence=\"none\"", "thread_unload_delay_secs=2", "check_for_update_on_startup=false", "project_doc_max_bytes=0",
             "include_environment_context=false", "include_permissions_instructions=false",
@@ -22,9 +33,9 @@ struct CodexProfile: Sendable {
             "feedback.enabled=false", "features.skip_host_skill_discovery=true",
             "tools.experimental_request_user_input.enabled=false", "tools.update_plan.enabled=false",
             "skills.bundled.enabled=false", "skills.include_instructions=false"
-        ] + disabled.map { "features.\($0)=false" }
+        ] + Self.disabled.map { "features.\($0)=false" }
         return ["app-server", "--stdio", "--strict-config"] + overrides.flatMap { ["-c", $0] }
-    }()
+    }
 
     func prepare() throws {
         let fm = FileManager.default
@@ -66,11 +77,11 @@ struct CodexProfile: Sendable {
                 "PATH": path, "LANG": "en_US.UTF-8"]
     }
 
-    static func validate(_ config: RPCObject) throws {
+    func validate(_ config: RPCObject) throws {
         let disallowed = ["notify", "hooks", "openai_base_url", "experimental_thread_store_endpoint",
                           "instructions", "developer_instructions", "model_instructions_file"]
         guard config["model_provider"] as? String == "openai",
-              config["cli_auth_credentials_store"] as? String == "keyring",
+              config["cli_auth_credentials_store"] as? String == storage.rawValue,
               config["approval_policy"] as? String == "never",
               config["sandbox_mode"] as? String == "read-only",
               config["web_search"] as? String == "disabled",
@@ -79,7 +90,7 @@ struct CodexProfile: Sendable {
               config["chatgpt_base_url"] as? String == "https://chatgpt.com/backend-api/",
               disallowed.allSatisfy({ config[$0] == nil || config[$0] is NSNull }),
               let flags = config["features"] as? RPCObject,
-              disabled.allSatisfy({ flags[$0] as? Bool == false })
+              Self.disabled.allSatisfy({ flags[$0] as? Bool == false })
         else { throw ChatFailure.protocolError }
     }
 

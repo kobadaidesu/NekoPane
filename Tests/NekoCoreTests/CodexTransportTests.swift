@@ -27,7 +27,7 @@ struct CodexFixture {
     #expect(environment["HOME"] == FileManager.default.homeDirectoryForCurrentUser.path)
     #expect(environment["HOME"] != environment["CODEX_HOME"])
     #expect(Set(environment.keys) == ["HOME", "CODEX_HOME", "PATH", "LANG"])
-    #expect(CodexProfile.arguments.contains("cli_auth_credentials_store=\"keyring\""))
+    #expect(fixture.profile.arguments.contains("cli_auth_credentials_store=\"keyring\""))
 }
 
 @Test func largeWritesRetainOrderAcrossPipeReads() async throws {

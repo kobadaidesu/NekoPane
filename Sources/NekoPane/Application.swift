@@ -27,6 +27,7 @@ public enum NekoPaneApplication {
 @MainActor
 final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let arguments: [String]
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private(set) var settings: SettingsWindow?
     private var idleShutdown: Task<Void, Never>?
@@ -46,7 +47,6 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.pet.position(on: window)
         }
         panel.showSettings = { [weak self] tab in self?.preferences(tab: tab) }
-        panel.signIn = { [weak self] in self?.preferences(tab: .account, login: true) }
         panel.didChange = { [weak self] in self?.panelChanged() }
         if pet.onDesktop { pet.update(panel: panel.panel, state: .idle) }
         pet.restore()
@@ -134,8 +134,8 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
     }
 
-    private func makeClient(_ path: URL?) -> CodexClient {
-        CodexClient(executable: path, home: directory.appendingPathComponent("Codex"))
+    private func makeClient(_ path: URL?, storage: CodexLoginStorage = .keyring) -> CodexClient {
+        CodexClient(executable: path, home: directory.appendingPathComponent("Codex"), storage: storage)
     }
 
     private static func isExecutable(_ path: String) -> Bool {
@@ -167,10 +167,24 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func selectCLI(_ url: URL?) async throws {
         try library.checkServerChange()
         if let url, !Self.isExecutable(url.path) { throw ChatFailure.unavailable }
-        let oldClient = cli
         defaults.set(url?.path, forKey: "codexPath")
         executable = Self.locateCLI(defaults: defaults)
-        cli = makeClient(executable)
+        await replaceClient(storage: .keyring)
+    }
+
+    func beginLogin(storage: CodexLoginStorage) async throws -> BrowserLogin {
+        if cli.storage != storage {
+            try library.checkServerChange()
+            await replaceClient(storage: storage)
+        }
+        return try await cli.startLogin()
+    }
+
+    private func replaceClient(storage: CodexLoginStorage) async {
+        idleShutdown?.cancel()
+        idleShutdown = nil
+        let oldClient = cli
+        cli = makeClient(executable, storage: storage)
         loadedPanel?.provider = cli
         await oldClient?.shutdown()
     }
@@ -206,15 +220,15 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 guard let self else { return }
                 self.idleShutdown = nil
-                await self.cli.shutdown()
+                await client?.shutdownIfIdle()
             }
         }
     }
 
-    func preferences(tab: PreferencesTab = .general, login: Bool = false) {
+    func preferences(tab: PreferencesTab = .general) {
         controller.hide(restore: false)
         if settings == nil { settings = SettingsWindow(app: self) }
-        settings?.present(tab: tab, login: login)
+        settings?.present(tab: tab)
         scheduleShutdown()
     }
 
@@ -278,6 +292,9 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if let appVersion {
+            menu.addItem(withTitle: "NekoPane \(appVersion)", action: nil, keyEquivalent: "")
+        }
         func action(_ text: String, _ command: Command) {
             let item = menu.addItem(withTitle: text, action: #selector(performMenuItem(_:)), keyEquivalent: "")
             item.target = self
