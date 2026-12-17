@@ -5,6 +5,7 @@ import NekoCore
 import UniformTypeIdentifiers
 
 struct SpriteSheet: Sendable {
+    let png: Data
     let image: CGImage
     let layout: PetSheetLayout
 
@@ -44,6 +45,7 @@ struct SpriteSheet: Sendable {
         let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
               image.width == width, image.height == height else { throw Failure.invalidPNG }
+        self.png = data
         self.image = image
         self.layout = layout
     }

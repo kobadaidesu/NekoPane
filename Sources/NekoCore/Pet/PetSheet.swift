@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 public enum PetState: Int, CaseIterable, Sendable {
     case idle, sleeping, listening, thinking, responding, completed, error
