@@ -23,6 +23,7 @@ public struct Shortcut: Hashable, Codable, Sendable {
 public enum Command: String, CaseIterable, Sendable {
     case toggle, attach, send, newline, hide, copyAndHide, newChat, pin, previous, next, palette, settings, stop
     case pageUp, pageDown, firstPage, lastPage
+    case chatGPT, claude, ollama, chooseModel, askAnother
 
     public var isGlobal: Bool { self == .toggle || self == .attach }
     public var scrollsAnswer: Bool {
@@ -48,6 +49,11 @@ public enum Command: String, CaseIterable, Sendable {
         case .pageDown: "Scroll conversation down one page"
         case .firstPage: "Scroll to the start of the conversation"
         case .lastPage: "Scroll to the latest reply"
+        case .chatGPT: "Switch to ChatGPT"
+        case .claude: "Switch to Claude"
+        case .ollama: "Switch to Ollama"
+        case .chooseModel: "Choose a model"
+        case .askAnother: "Ask another AI or compare"
         }
     }
 
@@ -70,6 +76,11 @@ public enum Command: String, CaseIterable, Sendable {
         case .pageDown: Shortcut(121)
         case .firstPage: Shortcut(115)
         case .lastPage: Shortcut(119)
+        case .chatGPT: Shortcut(18, .command)
+        case .claude: Shortcut(19, .command)
+        case .ollama: Shortcut(20, .command)
+        case .chooseModel: Shortcut(46, [.command, .shift])
+        case .askAnother: Shortcut(15, [.command, .shift])
         }
     }
 }
@@ -89,6 +100,16 @@ public struct ShortcutMap: Sendable {
         guard let data, let decoded = try? JSONDecoder().decode([String: Shortcut].self, from: data) else { return }
         assignments = decoded
         let commands = Command.allCases
+        // Preserve bindings that predate the service picker.
+        for command in [Command.chatGPT, .claude, .ollama, .chooseModel, .askAnother]
+        where assignments[command.rawValue] == nil {
+            let used = Set(commands.filter { $0 != command }.map { self[$0] })
+            if used.contains(command.defaultShortcut) {
+                assignments[command.rawValue] = [Shortcut.Modifiers.option, .control, [.control, .option]]
+                    .map { Shortcut(command.defaultShortcut.keyCode, [.command, $0]) }
+                    .first { !used.contains($0) }
+            }
+        }
         if Set(commands.map { self[$0] }).count != commands.count ||
             commands.contains(where: { (try? Self.validate(self[$0], for: $0)) == nil }) {
             assignments = [:]

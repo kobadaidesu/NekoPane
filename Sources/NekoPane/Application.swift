@@ -247,6 +247,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shortcuts?.unregisterGlobal()
         idleShutdown?.cancel()
         Task {
+            await loadedPanel?.shutdownProviders()
             await cli.shutdown()
             NSApp.reply(toApplicationShouldTerminate: true)
         }

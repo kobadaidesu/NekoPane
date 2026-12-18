@@ -14,7 +14,7 @@ final class ShortcutSettingsView: NSView {
     init(shortcuts: Shortcuts, language: AppLanguage = .current) {
         self.shortcuts = shortcuts
         self.language = language
-        super.init(frame: .init(x: 0, y: 0, width: 460, height: 450))
+        super.init(frame: .init(x: 0, y: 0, width: 460, height: 570))
         for command in Command.allCases {
             let label = NSTextField(labelWithString: "")
             let button = NSButton(title: "", target: self, action: #selector(startRecording))

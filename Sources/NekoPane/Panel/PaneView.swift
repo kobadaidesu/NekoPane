@@ -5,6 +5,11 @@ import NekoCore
 final class PaneView: NSView {
     let transcript = TranscriptView(frame: .zero)
     let composer = Composer(frame: .zero)
+    let closeComparison = SymbolButton("xmark", localized("Close comparison", "比較を閉じる"))
+    private(set) var second: TranscriptView?
+    private let primaryTitle = NSTextField(labelWithString: "ChatGPT")
+    private let comparisonTitle = NSTextField(labelWithString: "Claude")
+    private let split = NSBox()
     let palette = CommandPalette(frame: .zero)
     let pin = SymbolButton("pin", localized("Pin", "最前面に固定"))
     let copy = SymbolButton("doc.on.doc", localized("Copy answer", "回答をコピー"))
@@ -59,7 +64,13 @@ final class PaneView: NSView {
         noticeAction.bezelStyle = .rounded
         noticeAction.controlSize = .small
         let views: [NSView] = [transcript, drag, composer, separator, selection, removeAttachment, notice, noticeAction]
-        for view in views + tools + [palette] { addSubview(view) }
+        split.boxType = .separator
+        for title in [primaryTitle, comparisonTitle] {
+            title.font = .systemFont(ofSize: 13, weight: .semibold)
+            title.textColor = .secondaryLabelColor
+            title.lineBreakMode = .byTruncatingTail
+        }
+        for view in views + tools + [primaryTitle, comparisonTitle, split, closeComparison, palette] { addSubview(view) }
         updateVisibility()
     }
 
@@ -87,6 +98,7 @@ final class PaneView: NSView {
     func state(for session: ChatSession, pinned: Bool, visible: Bool) {
         hasTranscript = !session.exchanges.isEmpty
         let temporary = session.context.savedScope == nil
+        composer.serviceButton.title = session.context.service.title
         composer.configure(expanded: hasTranscript, generating: session.busy, temporary: temporary)
         let label = pinned ? localized("Unpin", "固定を解除") : localized("Pin", "最前面に固定")
         pin.set(pinned ? "pin.fill" : "pin", label)
@@ -114,11 +126,52 @@ final class PaneView: NSView {
         updateVisibility()
     }
 
+    func startComparison() {
+        let other = TranscriptView(frame: .zero)
+        addSubview(other, positioned: .below, relativeTo: palette)
+        second = other
+        comparisonTitle.stringValue = "Claude"
+        updateVisibility()
+    }
+
+    func updateComparison(_ update: ChatSession.Update, from source: ChatSession) {
+        guard let second else { return }
+        switch update {
+        case .began(let question):
+            second.beginTurn(question: question.text)
+            comparisonTitle.stringValue = localized("Claude · Thinking…", "Claude · 考え中…")
+        case .delta(let text):
+            comparisonTitle.stringValue = "Claude"
+            second.append(text)
+        case .replace(let text):
+            comparisonTitle.stringValue = "Claude"
+            second.replaceAnswer(text)
+        case .state: break
+        case .finished:
+            second.finish()
+            if case .failed = source.phase {
+                comparisonTitle.stringValue = localized("Claude · Open Claude to retry", "Claude · Claude に切り替えて再試行")
+            } else if source.exchanges.last?.outcome == .stopped {
+                comparisonTitle.stringValue = localized("Claude · Stopped", "Claude · 停止しました")
+            }
+        }
+    }
+
+    func endComparison() {
+        second?.removeFromSuperview()
+        second = nil
+        updateVisibility()
+    }
+
     func pause() { indicator.stopAnimation(nil) }
 
     func updateVisibility() {
         let covering = showingPalette
         transcript.isHidden = covering || !hasTranscript
+        for view in [primaryTitle, comparisonTitle, split, closeComparison] {
+            view.isHidden = covering || second == nil
+        }
+        second?.isHidden = covering
         composer.isHidden = covering
         drag.isHidden = covering
         for view in tools { view.isHidden = covering || !showsStatus }
@@ -134,12 +187,13 @@ final class PaneView: NSView {
     private var selectionHeight: CGFloat { hasSelection ? 86 : 0 }
 
     func minimumHeight(width: CGFloat) -> CGFloat {
-        footerHeight(width: width) + (hasTranscript ? 53 : 0)
+        footerHeight(width: width) + (second == nil ? (hasTranscript ? 53 : 0) : 210)
     }
 
     func preferredHeight(width: CGFloat, limit: CGFloat) -> CGFloat {
         if showingPalette { return min(limit, palette.preferredHeight) }
         let chrome = footerHeight(width: width)
+        if second != nil { return min(limit, chrome + 440) }
         guard hasTranscript else { return min(limit, max(64, chrome)) }
         let room = max(0, limit - chrome)
         let textHeight = transcript.preferredHeight(width: width, limit: room)
@@ -167,7 +221,22 @@ final class PaneView: NSView {
         let w = bounds.width
         let bottom = footerHeight(width: w)
         let y = max(0, bounds.height - bottom)
-        transcript.frame = NSRect(x: 0, y: 5, width: w, height: max(0, y - 5))
+        if let second {
+            let stacked = w < 580
+            let column = stacked ? w : floor(w / 2)
+            let row = stacked ? floor(y / 2) : y
+            let x2 = stacked ? 0 : column
+            let y2 = stacked ? row : 0
+            primaryTitle.frame = NSRect(x: 17, y: 11, width: max(0, column - 50), height: 18)
+            comparisonTitle.frame = primaryTitle.frame.offsetBy(dx: x2, dy: y2)
+            closeComparison.frame = NSRect(x: w - 40, y: 6, width: 28, height: 26)
+            transcript.frame = NSRect(x: 0, y: 34, width: column, height: max(0, row - 38))
+            second.frame = transcript.frame.offsetBy(dx: x2, dy: y2)
+            split.frame = stacked ? NSRect(x: 12, y: row, width: w - 24, height: 1)
+                                  : NSRect(x: column, y: 12, width: 1, height: max(0, row - 22))
+        } else {
+            transcript.frame = NSRect(x: 0, y: 5, width: w, height: max(0, y - 5))
+        }
         drag.frame = NSRect(x: 24, y: 0, width: w - 48, height: hasTranscript ? 9 : 12)
         copy.frame = NSRect(x: 11, y: y, width: 30, height: 28)
         retry.frame = NSRect(x: 43, y: y, width: 30, height: 28)

@@ -3,7 +3,7 @@ import NekoCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum PreferencesTab { case general, account, shortcuts, pet }
+enum PreferencesTab { case general, account, providers, shortcuts, pet }
 
 @MainActor
 final class SettingsWindow: NSWindowController, NSWindowDelegate {
@@ -62,6 +62,9 @@ private final class Options: ObservableObject {
     @Published var tab = PreferencesTab.general
     @Published var mode = ChatMode.perApp
     @Published var currentModel = ""
+    @Published var claudePath = ""
+    @Published var claudeModel = ""
+    @Published var ollamaModel = ""
     @Published var models: [String] = []
     @Published var petEnabled = true
     @Published var petWidth: CGFloat = 128
@@ -87,6 +90,9 @@ private final class Options: ObservableObject {
     func reload() {
         mode = app.controller.mode
         currentModel = app.controller.model ?? ""
+        claudePath = (app.defaults.url(forKey: "claudeCLI") ?? ClaudeClient.locate())?.path ?? ""
+        claudeModel = app.defaults.string(forKey: "claudeModel") ?? ""
+        ollamaModel = app.defaults.string(forKey: "ollamaModel") ?? OllamaClient.defaultModel
         petEnabled = app.pet.enabled
         petWidth = app.pet.width
         petOnDesktop = app.pet.onDesktop
@@ -132,6 +138,24 @@ private final class Options: ObservableObject {
                                        "画像を読み込めないか、保存できません。ファイルのアクセス権を確認してください。")
             }
         }
+    }
+
+    func chooseClaude(auto: Bool) {
+        guard !app.controller.library.hasActiveTurns else { return }
+        var path: URL?
+        if !auto {
+            let dialog = NSOpenPanel()
+            dialog.canChooseDirectories = false
+            dialog.showsHiddenFiles = true
+            dialog.message = localized("Choose a trusted Claude Code executable. It will run as your user.",
+                                       "信頼できる Claude Code を選択してください。現在のユーザー権限で実行します。")
+            guard dialog.runModal() == .OK, let url = dialog.url,
+                  FileManager.default.isExecutableFile(atPath: url.path) else { return }
+            path = url
+        }
+        app.defaults.set(path, forKey: "claudeCLI")
+        app.controller.claude = ClaudeClient(executable: path)
+        claudePath = (path ?? ClaudeClient.locate())?.path ?? ""
     }
 
     func chooseCLI() {
@@ -288,7 +312,10 @@ private struct Preferences: View {
         TabView(selection: $options.tab) {
             general.tabItem { Label(localized("General", "一般"), systemImage: "gearshape") }.tag(PreferencesTab.general)
             account.tabItem { Label("ChatGPT", systemImage: "person.crop.circle") }.tag(PreferencesTab.account)
-            KeyboardPane(shortcuts: options.app.controller.shortcuts)
+            providers.tabItem { Label("Claude / Ollama", systemImage: "cpu") }.tag(PreferencesTab.providers)
+            ScrollView {
+                KeyboardPane(shortcuts: options.app.controller.shortcuts).frame(height: 570)
+            }
                 .tabItem { Label(localized("Shortcuts", "ショートカット"), systemImage: "keyboard") }
                 .tag(PreferencesTab.shortcuts)
             pet.tabItem { Label(localized("Pet", "ペット"), systemImage: "cat") }.tag(PreferencesTab.pet)
@@ -296,6 +323,13 @@ private struct Preferences: View {
         .frame(width: 510, height: 510)
         .onChange(of: options.mode) { _, mode in options.app.controller.switchMode(mode) }
         .onChange(of: options.currentModel) { _, model in options.setModel(model) }
+        .onChange(of: options.claudeModel) { _, name in
+            options.app.defaults.set(name.isEmpty ? nil : name, forKey: "claudeModel")
+        }
+        .onChange(of: options.ollamaModel) { _, name in
+            let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            options.app.defaults.set(value.isEmpty ? nil : value, forKey: "ollamaModel")
+        }
         .onChange(of: options.tab) { _, tab in
             if tab == .account { options.refreshAccount() }
         }
@@ -374,6 +408,34 @@ private struct Preferences: View {
                 }
             }
         }.formStyle(.grouped).disabled(options.busy)
+    }
+
+    private var providers: some View {
+        Form {
+            Section("Claude Code") {
+                Text(localized("Install and sign in to Claude Code in Terminal. NekoPane runs your CLI without tools or session persistence.",
+                               "ターミナルで Claude Code を導入し、ログインしてください。ツールと CLI のセッション保存は無効です。"))
+                Text(options.claudePath.isEmpty ? localized("Not found", "未検出") : options.claudePath)
+                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                HStack {
+                    Button(localized("Choose…", "選択…")) { options.chooseClaude(auto: false) }
+                    Button(localized("Auto-detect", "自動検出")) { options.chooseClaude(auto: true) }
+                    Link(localized("Setup guide", "導入手順"), destination: URL(string: "https://code.claude.com/docs/en/setup")!)
+                }.disabled(options.app.controller.library.hasActiveTurns)
+                Picker(localized("Model", "モデル"), selection: $options.claudeModel) {
+                    Text(localized("CLI default", "CLI の既定値")).tag("")
+                    ForEach(PanelController.claudeModels, id: \.self) { Text($0).tag($0) }
+                }
+            }
+            Section("Ollama") {
+                TextField(localized("Installed model", "導入済みモデル"), text: $options.ollamaModel,
+                          prompt: Text(OllamaClient.defaultModel))
+                Text(localized("Start Ollama on 127.0.0.1:11434. Use a local model name from ollama list.",
+                               "Ollama を 127.0.0.1:11434 で起動し、ollama list にあるローカルモデル名を指定します。"))
+                    .foregroundStyle(.secondary)
+                Link(localized("Get Ollama", "Ollama を入手"), destination: URL(string: "https://ollama.com/download/mac")!)
+            }
+        }.formStyle(.grouped)
     }
 
     private var pet: some View {

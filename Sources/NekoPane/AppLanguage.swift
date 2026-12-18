@@ -30,6 +30,11 @@ enum AppLanguage: Sendable {
         case .pageDown: "会話を 1 ページ下へ"
         case .firstPage: "会話の先頭へ"
         case .lastPage: "最新の回答へ"
+        case .chatGPT: "ChatGPT に切り替え"
+        case .claude: "Claude に切り替え"
+        case .ollama: "Ollama に切り替え"
+        case .chooseModel: "モデルを選択"
+        case .askAnother: "別の AI に質問・比較"
         }
     }
 }

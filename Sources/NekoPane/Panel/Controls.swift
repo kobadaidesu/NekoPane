@@ -67,6 +67,7 @@ final class DragStrip: NSView {
 @MainActor
 final class Composer: NSView, NSTextViewDelegate {
     let editor = NSTextView(usingTextLayoutManager: true)
+    let serviceButton = NSButton(title: "ChatGPT", target: nil, action: nil)
     let submit = SymbolButton("arrow.up.circle.fill", localized("Send", "送信"), size: 25)
     private let scroll = NSScrollView()
     private let placeholder = Hint(labelWithString: "")
@@ -106,6 +107,11 @@ final class Composer: NSView, NSTextViewDelegate {
         placeholder.setAccessibilityElement(false)
         addSubview(scroll)
         addSubview(placeholder)
+        serviceButton.bezelStyle = .recessed
+        serviceButton.controlSize = .small
+        serviceButton.font = .systemFont(ofSize: 12, weight: .medium)
+        serviceButton.toolTip = localized("Choose AI and model", "AI とモデルを選択")
+        addSubview(serviceButton)
         addSubview(submit)
         configure(expanded: false, generating: false, temporary: false)
     }
@@ -162,7 +168,7 @@ final class Composer: NSView, NSTextViewDelegate {
     private func textHeight(width: CGFloat) -> CGFloat {
         let minimum: CGFloat = expanded ? 22 : 26
         guard !editor.string.isEmpty else { return minimum }
-        let box = NSSize(width: max(10, width - left - 55), height: 130)
+        let box = NSSize(width: max(10, width - left - 132), height: 130)
         if editor.frame.width != box.width { editor.setFrameSize(NSSize(width: box.width, height: editor.frame.height)) }
         guard let layout = editor.textLayoutManager else { return minimum }
         layout.ensureLayout(for: CGRect(origin: .zero, size: box))
@@ -175,8 +181,11 @@ final class Composer: NSView, NSTextViewDelegate {
         super.layout()
         let h = min(bounds.height, textHeight(width: bounds.width))
         scroll.frame = NSRect(x: left, y: floor((bounds.height - h) / 2),
-                              width: max(10, bounds.width - left - 55), height: h)
+                              width: max(10, bounds.width - left - 132), height: h)
+        serviceButton.frame = NSRect(x: bounds.width - 127, y: floor((bounds.height - 26) / 2), width: 76, height: 26)
         placeholder.sizeToFit()
+        placeholder.setFrameSize(NSSize(width: min(placeholder.frame.width, scroll.frame.width),
+                                        height: placeholder.frame.height))
         placeholder.setFrameOrigin(NSPoint(x: left - 2, y: floor((bounds.height - placeholder.frame.height) / 2) + 1))
         submit.frame = NSRect(x: bounds.width - 47, y: floor((bounds.height - 34) / 2), width: 34, height: 34)
     }
