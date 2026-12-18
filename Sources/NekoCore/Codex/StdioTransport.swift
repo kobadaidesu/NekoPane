@@ -9,19 +9,24 @@ final class StdioTransport: Sendable {
     private let process = Process()
     private let input: FileHandle
     private let output: FileHandle
-    private let writer = DispatchQueue(label: "NekoPane.Codex.stdin")
+    private let writer = DispatchQueue(label: "NekoPane.stdin")
 
-    init(executable: URL, profile: CodexProfile) throws {
+    convenience init(executable: URL, profile: CodexProfile) throws {
         try profile.prepare()
+        try self.init(executable: executable, workspace: profile.workspace,
+                      environment: profile.environment(for: executable), arguments: profile.arguments)
+    }
+
+    init(executable: URL, workspace: URL, environment: [String: String], arguments: [String]) throws {
         let pipe = Pipe()
         let (client, child) = try Self.inputPair()
         defer { try? child.close() }
         input = client
         output = pipe.fileHandleForReading
         process.executableURL = executable
-        process.currentDirectoryURL = profile.workspace
-        process.environment = profile.environment(for: executable)
-        process.arguments = profile.arguments
+        process.currentDirectoryURL = workspace
+        process.environment = environment
+        process.arguments = arguments
         process.standardInput = child
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
@@ -75,8 +80,12 @@ final class StdioTransport: Sendable {
         }
     }
 
-    func close() {
+    func finishInput() {
         writer.async { [input] in try? input.close() }
+    }
+
+    func close() {
+        finishInput()
         DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [process] in
             if process.isRunning { process.terminate() }
         }

@@ -45,7 +45,7 @@ public final class ChatSession: Identifiable {
         id = item?.id ?? UUID()
         self.context = context
         self.store = store
-        self.threadID = item?.threadID
+        self.threadID = context.service == .chatGPT ? item?.threadID : nil
         self.exchanges = exchanges
     }
 
@@ -64,7 +64,8 @@ public final class ChatSession: Identifiable {
 
         let request = ChatRequest(
             id: turn.id, threadID: threadID, temporary: context.savedScope == nil,
-            text: question.message, model: model
+            text: question.message, model: model,
+            history: context.service == .chatGPT ? [] : exchanges.dropLast().filter { $0.outcome == .complete }
         )
         return Task { [self] in
             await saveLast()
@@ -132,6 +133,7 @@ public final class ChatSession: Identifiable {
         guard active?.id == id else { return }
         switch event {
         case .thread(let thread):
+            guard context.service == .chatGPT else { return }
             threadID = thread
             if !ended { await saveLast() }
         case .delta(let chunk):

@@ -86,10 +86,9 @@ public actor HistoryStore {
 
 private extension SavedScope {
     var key: String {
-        switch self {
-        case .global: "global"
-        case .app(let identifier): "app:" + identifier
-        }
+        // Preserve the original Codex keys so upgrades can reopen existing chats.
+        let scope = bundleID.map { "app:" + $0 } ?? "global"
+        return service == .chatGPT ? scope : service.rawValue + ":" + scope
     }
 }
 

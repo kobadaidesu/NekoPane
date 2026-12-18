@@ -1,13 +1,44 @@
 import Foundation
 
-public enum SavedScope: Hashable, Codable, Sendable {
-    case global
-    case app(String)
+public enum ChatService: String, CaseIterable, Codable, Sendable {
+    case chatGPT, claude, ollama
+
+    public var title: String {
+        switch self {
+        case .chatGPT: "ChatGPT"
+        case .claude: "Claude"
+        case .ollama: "Ollama"
+        }
+    }
+}
+
+public struct SavedScope: Hashable, Codable, Sendable {
+    public let service: ChatService
+    public let bundleID: String?
+
+    public static let global = Self(service: .chatGPT, bundleID: nil)
+    public static func app(_ identifier: String) -> Self {
+        Self(service: .chatGPT, bundleID: identifier)
+    }
 }
 
 public enum ChatContext: Hashable, Sendable {
     case saved(SavedScope)
-    case temporary(UUID)
+    case temporary(UUID, service: ChatService = .chatGPT)
+
+    public var service: ChatService {
+        switch self {
+        case .saved(let scope): scope.service
+        case .temporary(_, let service): service
+        }
+    }
+
+    public func using(_ service: ChatService) -> Self {
+        switch self {
+        case .saved(let scope): .saved(SavedScope(service: service, bundleID: scope.bundleID))
+        case .temporary(let id, _): .temporary(id, service: service)
+        }
+    }
 
     public var savedScope: SavedScope? {
         guard case .saved(let scope) = self else { return nil }
