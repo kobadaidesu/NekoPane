@@ -33,6 +33,20 @@ struct DemoProvider: AnswerProvider {
     func forget(threadID: String) async {}
 }
 
+private struct ComparisonAnswer: AnswerProvider {
+    let reply: String
+
+    func send(_ request: ChatRequest, emit: @escaping @Sendable (ChatEvent) async -> Void) async throws {
+        guard request.threadID == nil, request.history.isEmpty, request.text == DemoProvider.prompt else {
+            throw ChatFailure.protocolError
+        }
+        await emit(.delta(reply))
+    }
+
+    func interrupt(_ id: UUID) async {}
+    func forget(threadID: String) async {}
+}
+
 private struct OfflineAnswer: AnswerProvider {
     let expected: String
 
@@ -177,7 +191,8 @@ enum ScreenRun {
             window.isVisible && window.isKeyWindow && window.occlusionState.contains(.visible)
         }
         let tabs: [(PreferencesTab, String)] = [
-            (.general, "general"), (.account, "account"), (.shortcuts, "shortcuts"), (.pet, "pet")
+            (.general, "general"), (.account, "account"), (.providers, "providers"),
+            (.shortcuts, "shortcuts"), (.pet, "pet")
         ]
         var images = Set<Data>()
         for (tab, name) in tabs {
@@ -305,6 +320,30 @@ enum ScreenRun {
               pane.removeAttachment.isHidden, editor.string == question.text,
               panel.firstResponder === editor, !pane.showingPalette else {
             throw CaptureError("Keyboard removal changed the question or sent another turn")
+        }
+
+        controller.provider = ComparisonAnswer(reply: "最後に登録した処理が最初に実行されます。\n\nA、B、C の順に登録すると、実行順は **C → B → A** です。")
+        controller.claude = ComparisonAnswer(reply: "関数を抜ける直前に、登録した順番とは逆に実行されます。\n\nファイルを開いてからロックした場合は、先にロックを解除し、その後でファイルを閉じます。")
+        try key(45, "n", .command)
+        editor.insertText(DemoProvider.prompt, replacementRange: editor.selectedRange())
+        try key(15, "R", [.command, .shift])
+        guard pane.showingPalette else { throw CaptureError("Missing comparison command") }
+        try key(125, "\u{F701}", [])
+        try key(125, "\u{F701}", [])
+        try key(36, "\r", [])
+        guard !pane.noticeAction.isHidden, editor.string == DemoProvider.prompt,
+              !controller.library.hasActiveTurns, pane.second == nil else {
+            throw CaptureError("Comparison skipped review")
+        }
+        pane.noticeAction.performClick(nil)
+        try await wait("Two independent answers did not appear") {
+            !controller.library.hasActiveTurns && pane.transcript.displayedText.contains("C → B → A") &&
+                pane.second?.displayedText.contains("ロックを解除") == true
+        }
+        try await recorder.capture("comparison", hold: 0)
+        guard let second = pane.second, !second.isHidden, !second.frame.isEmpty,
+              !pane.transcript.frame.intersects(second.frame) else {
+            throw CaptureError("Comparison views overlap or are hidden")
         }
     }
 }

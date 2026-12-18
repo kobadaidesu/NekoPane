@@ -313,14 +313,12 @@ private struct Preferences: View {
             general.tabItem { Label(localized("General", "一般"), systemImage: "gearshape") }.tag(PreferencesTab.general)
             account.tabItem { Label("ChatGPT", systemImage: "person.crop.circle") }.tag(PreferencesTab.account)
             providers.tabItem { Label("Claude / Ollama", systemImage: "cpu") }.tag(PreferencesTab.providers)
-            ScrollView {
-                KeyboardPane(shortcuts: options.app.controller.shortcuts).frame(height: 570)
-            }
+            KeyboardPane(shortcuts: options.app.controller.shortcuts)
                 .tabItem { Label(localized("Shortcuts", "ショートカット"), systemImage: "keyboard") }
                 .tag(PreferencesTab.shortcuts)
             pet.tabItem { Label(localized("Pet", "ペット"), systemImage: "cat") }.tag(PreferencesTab.pet)
         }
-        .frame(width: 510, height: 510)
+        .frame(width: 530, height: 620)
         .onChange(of: options.mode) { _, mode in options.app.controller.switchMode(mode) }
         .onChange(of: options.currentModel) { _, model in options.setModel(model) }
         .onChange(of: options.claudeModel) { _, name in
