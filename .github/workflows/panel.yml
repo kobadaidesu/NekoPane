@@ -18,26 +18,38 @@ on:
       - 'scripts/vscode/**'
       - '.github/workflows/panel.yml'
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Use macOS 15 on Intel with Xcode 26.3
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: panel-${{ github.event.pull_request.number || github.ref }}
+  group: panel-${{ github.event.pull_request.number || github.ref }}-${{ inputs.intel && 'intel' || 'arm' }}
   cancel-in-progress: true
 
 jobs:
   experience:
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Select the Swift 6.2 toolchain on Intel
+        if: inputs.intel
+        run: |
+          test "$(uname -m)" = x86_64
+          test -d /Applications/Xcode_26.3.app/Contents/Developer
+          echo 'DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer' >> "$GITHUB_ENV"
       - name: Build a release diagnostics executable
         id: build
         run: |
           sw_vers
+          uname -m
           xcodebuild -version
           swift --version
           mkdir -p dist/evidence

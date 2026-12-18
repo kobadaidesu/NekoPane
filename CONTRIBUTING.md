@@ -45,6 +45,8 @@ python3 scripts/test_codex_client.py --panel --codex "$NEKOPANE_TEST_CODEX"
 
 The loopback tests use a disposable CLI profile, a simulated account and local answers. They require no ChatGPT credentials. The account and response fixtures cannot verify an actual subscription.
 
+To check the older system on Intel, open [Native checks](https://github.com/kobadaidesu/NekoPane/actions/workflows/ci.yml) or [Panel](https://github.com/kobadaidesu/NekoPane/actions/workflows/panel.yml) in GitHub Actions. Select **Run workflow** and enable **Use macOS 15 on Intel with Xcode 26.3**. Each runs the same checks as its Apple silicon counterpart. Pull requests keep using the standard macOS 26 runner for those checks. The [distribution workflow](.github/workflows/distribution.yml) always runs the packaged app on both Macs.
+
 ### Exercise a panel on macOS
 
 Quit the normal app first to free its shortcuts. Run on a disposable desktop with synthetic content. The diagnostic build has its own temporary profile. It can open windows, change focus and send test input. Use the [panel workflow](.github/workflows/panel.yml) for the isolated VS Code test.
