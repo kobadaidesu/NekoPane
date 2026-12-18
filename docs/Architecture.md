@@ -20,6 +20,14 @@ The delete action carries the session the user confirmed into the queued task. I
 
 The [HistoryStore](../Sources/NekoCore/HistoryStore.swift) actor owns the SQLite connection. For saved chats, the session writes at submission, when the thread ID arrives, and at completion. A transaction updates the conversation and turn together. The latest question determines history order, so a late answer cannot move an older chat to the top. On reload, a turn still marked as generating appears interrupted. If the app exits mid-turn, the partial answer may be missing.
 
+## Route each turn to its service
+
+The panel chooses an `AnswerProvider` from the destination session's immutable context. ChatGPT retains the existing SQLite keys `global` and `app:<bundle>`. Other services prefix those keys with their name. Temporary contexts pair a UUID with a service. Only Codex sessions can accept a thread identifier.
+
+[ClaudeClient](../Sources/NekoCore/Providers/ClaudeClient.swift) starts a separate Claude Code process for each question in an empty temporary directory. It writes a JSON transcript over stdin and closes input. It consumes only text deltas and reconciles the final result with the streamed answer. Cancellation targets the request's process. [OllamaClient](../Sources/NekoCore/Providers/OllamaClient.swift) uses an ephemeral URL session, reads newline-delimited JSON and requires a final completion packet. Both adapters receive only completed turns from the destination chat.
+
+Cross-service review constructs a fresh chat containing just a draft and optional selection. Comparison requires a separate action. Each concurrent answer has its own request ID, transcript and storage key. Closing the comparison leaves each chat available under its service.
+
 ## Talk to Codex
 
 [CodexClient](../Sources/NekoCore/Codex/CodexClient.swift) is an actor that shares one child process across conversations. [StdioTransport](../Sources/NekoCore/Codex/StdioTransport.swift) runs `codex app-server --stdio --strict-config` in a dedicated working directory. A serial queue writes newline-delimited JSON. A separate reader drains stdout. [Transport experiments](codex-probe.md) explain the process lifetime and WebSocket tradeoffs.

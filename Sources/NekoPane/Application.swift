@@ -247,6 +247,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shortcuts?.unregisterGlobal()
         idleShutdown?.cancel()
         Task {
+            await loadedPanel?.shutdownProviders()
             await cli.shutdown()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
@@ -307,7 +308,7 @@ final class NekoDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !shortcuts.conflicts.isEmpty {
             action(localized("Resolve shortcut conflict…", "ショートカットの競合を解消…"), .settings)
         }
-        if loadedPanel?.session?.busy == true { action(localized("Stop generating", "生成を停止"), .stop) }
+        if loadedPanel?.isGenerating == true { action(localized("Stop generating", "生成を停止"), .stop) }
         menu.addItem(.separator())
         let selected = loadedPanel?.mode ?? defaults.string(forKey: "context").flatMap(ChatMode.init(rawValue:)) ?? .perApp
         for mode in ChatMode.allCases {

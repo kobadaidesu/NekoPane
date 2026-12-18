@@ -10,6 +10,13 @@ final class PanelController: NSObject, NSWindowDelegate {
     let shortcuts: Shortcuts
     let library: ChatLibrary
     var provider: any AnswerProvider
+    var claude: any AnswerProvider
+    var ollama: any AnswerProvider = OllamaClient()
+    private(set) var service: ChatService
+    private var comparison: ChatSession?
+    private var modelQuery: Task<Void, Never>?
+    private var switching = false
+    var isGenerating: Bool { session?.busy == true || comparison?.busy == true }
     var showSettings: ((PreferencesTab) -> Void)?
     var didChange: (() -> Void)?
     var frameChanged: (() -> Void)?
@@ -48,6 +55,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     init(library: ChatLibrary, provider: any AnswerProvider, shortcuts: Shortcuts, defaults: UserDefaults) {
         self.library = library
         self.provider = provider
+        claude = ClaudeClient(executable: defaults.url(forKey: "claudeCLI"))
+        service = defaults.string(forKey: "service").flatMap(ChatService.init(rawValue:)) ?? .chatGPT
         self.shortcuts = shortcuts
         self.defaults = defaults
         mode = defaults.string(forKey: "context").flatMap(ChatMode.init(rawValue:)) ?? .perApp
@@ -64,13 +73,16 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         pane.composer.submit.invoke = { [weak self] in
             guard let self else { return }
-            if session?.busy == true { perform(.stop) } else { perform(.send) }
+            if isGenerating { perform(.stop) } else { perform(.send) }
         }
         pane.composer.changed = { [weak self] text in
             guard let self, let session, shownSessionID == session.id else { return }
             session.draft = text
             resize()
         }
+        pane.composer.serviceButton.target = self
+        pane.composer.serviceButton.action = #selector(chooseModel)
+        pane.closeComparison.invoke = { [weak self] in self?.endComparison() }
         pane.pin.invoke = { [weak self] in self?.perform(.pin) }
         pane.copy.invoke = { [weak self] in self?.copyAnswer(close: false) }
         pane.retry.invoke = { [weak self] in self?.regenerate() }
@@ -91,7 +103,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case .attach:
             invoke(attach: true)
         case .send:
-            guard !pane.composer.editor.hasMarkedText(), let session, !session.busy else { return }
+            guard !pane.composer.editor.hasMarkedText(), let session, !isGenerating, !switching else { return }
             submit(Question(pane.composer.editor.string, selection: session.selection))
         case .newline:
             pane.composer.editor.insertNewlineIgnoringFieldEditor(nil)
@@ -106,9 +118,16 @@ final class PanelController: NSObject, NSWindowDelegate {
             Task { await navigate(older: command == .previous) }
         case .palette:
             if pane.showingPalette { dismissPalette() } else { showCommands() }
+        case .chatGPT: selectService(.chatGPT)
+        case .claude: selectService(.claude)
+        case .ollama: selectService(.ollama)
+        case .chooseModel: chooseModel()
+        case .askAnother: askAnother()
         case .settings:
             let tab: PreferencesTab
             switch visible ? session?.phase : nil {
+            case .failed where service != .chatGPT:
+                tab = .providers
             case .failed(.unavailable), .failed(.protocolError), .failed(.authentication):
                 tab = .account
             default:
@@ -116,7 +135,9 @@ final class PanelController: NSObject, NSWindowDelegate {
             }
             hide(restore: false)
             showSettings?(tab)
-        case .stop: session?.stop()
+        case .stop:
+            session?.stop()
+            comparison?.stop()
         case .pageUp: pane.transcript.movePage(up: true)
         case .pageDown: pane.transcript.movePage(up: false)
         case .firstPage: pane.transcript.scrollToStart()
@@ -170,6 +191,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         invocation &+= 1
         let ticket = invocation
         opening = true
+        switching = false
         Task {
             let interval = signposter.beginInterval("Invoke")
             defer { signposter.endInterval("Invoke", interval) }
@@ -180,7 +202,7 @@ final class PanelController: NSObject, NSWindowDelegate {
                 catch { selectionError = (error as? SelectionError) ?? .unavailable }
             }
             guard invocation == ticket else { return }
-            let context = mode == .temporary ? temporary : mode.resolve(bundleID: sourceID)
+            let context = (mode == .temporary ? temporary : mode.resolve(bundleID: sourceID)).using(service)
             if mode != .temporary { library.discardTemporary(via: provider) }
             guard let next = await library.open(context), invocation == ticket else { return }
             if attach { next.selection = selection }
@@ -211,7 +233,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     func hide(restore: Bool = true) {
         invocation &+= 1
         opening = false
+        switching = false
         guard visible else { return }
+        modelQuery?.cancel()
         if pane.showingPalette { pane.palette.close(); pane.updateVisibility() }
         pauseRedraw()
         pane.pause()
@@ -239,7 +263,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         if context.savedScope == nil {
             library.discardTemporary(via: provider)
             temporary = .temporary(UUID())
-            context = temporary
+            context = temporary.using(service)
         }
         show(library.newChat(in: context))
     }
@@ -256,6 +280,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         clearNotice()
         if pane.showingPalette { pane.palette.close() }
         let sameChat = shownSessionID == next.id
+        if !sameChat { endComparison() }
+        if service != next.context.service {
+            service = next.context.service
+            defaults.set(service.rawValue, forKey: "service")
+        }
         shownSessionID = next.id
         if renderedSession !== next {
             pane.transcript.reset()
@@ -294,7 +323,7 @@ final class PanelController: NSObject, NSWindowDelegate {
                    localized("Settings", "設定")) { [weak self] in self?.perform(.settings) }
         }
         library.trim(via: provider)
-        pane.state(for: next, pinned: pinned, visible: orderingFront || visible)
+        pane.state(for: next, pinned: pinned, visible: orderingFront || visible, comparing: comparison?.busy == true)
         displayedPhase = next.phase
         if !orderingFront { didChange?() }
         #if NEKOPANE_DIAGNOSTICS
@@ -306,7 +335,9 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func submit(_ question: Question) {
         guard let session, session.id == shownSessionID else { return }
-        if session.send(question, via: provider, model: model) != nil {
+        guard !isGenerating, !switching else { return }
+        endComparison()
+        if send(question, to: session) {
             pane.composer.load("")
             pane.attachment(nil)
             panel.makeFirstResponder(pane.composer.editor)
@@ -316,11 +347,21 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func accountChanged(signedIn: Bool) {
         self.signedIn = signedIn
-        if visible, session?.phase == .failed(.authentication) { explain(.authentication) }
+        if visible, service == .chatGPT, session?.phase == .failed(.authentication) { explain(.authentication) }
     }
 
     private func handle(_ update: ChatSession.Update, from source: ChatSession) {
-        if case .finished = update, source.phase == .failed(.authentication) { signedIn = false }
+        if case .finished = update, source.context.service == .chatGPT, source.phase == .failed(.authentication) {
+            signedIn = false
+        }
+        if source === comparison {
+            pane.updateComparison(update, from: source)
+            switch update {
+            case .began, .finished: refresh()
+            default: break
+            }
+            return
+        }
         guard visible, session === source, source === renderedSession else {
             if source === renderedSession {
                 switch update {
@@ -414,7 +455,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func refresh() {
         guard let session else { return }
         displayedPhase = session.phase
-        pane.state(for: session, pinned: pinned, visible: visible)
+        pane.state(for: session, pinned: pinned, visible: visible, comparing: comparison?.busy == true)
         didChange?()
     }
 
@@ -556,6 +597,8 @@ private extension PanelController {
         }
         var rows: [Entry] = [
             item(localized("New conversation", "新規会話"), .newChat),
+            item(localized("Choose AI and model", "AI とモデルを選択"), .chooseModel),
+            item(localized("Ask another AI or compare", "別の AI に質問・比較"), .askAnother),
             item(pinned ? localized("Unpin", "固定を解除") : localized("Keep on top", "最前面に固定"), .pin)
         ]
         if session?.context.savedScope != nil {
@@ -569,15 +612,15 @@ private extension PanelController {
         if session?.lastAnswer != nil {
             rows.append(item(localized("Copy answer and hide", "回答をコピーして閉じる"), .copyAndHide))
         }
-        if let session, !session.busy, !session.exchanges.isEmpty {
+        if let session, !isGenerating, !session.exchanges.isEmpty {
             rows.append(Entry(session.retryLabel) { [weak self] in self?.regenerate() })
         }
-        if session?.busy == true { rows.append(item(localized("Stop generating", "生成を停止"), .stop)) }
+        if isGenerating { rows.append(item(localized("Stop generating", "生成を停止"), .stop)) }
         for target in ChatMode.allCases where target != mode {
             rows.append(Entry(target.label) { [weak self] in self?.switchMode(target) })
         }
         rows.append(item(localized("Settings…", "設定…"), .settings))
-        if session?.busy == false && session?.exchanges.isEmpty == false && session?.context.savedScope != nil {
+        if !isGenerating && session?.exchanges.isEmpty == false && session?.context.savedScope != nil {
             rows.append(Entry(localized("Delete local conversation…", "ローカルの会話を削除…")) { [weak self] in
                 self?.confirmDeletion()
             })
@@ -594,6 +637,7 @@ private extension PanelController {
     }
 
     func dismissPalette() {
+        modelQuery?.cancel()
         pane.palette.close()
         pane.updateVisibility()
         resize()
@@ -661,6 +705,26 @@ private extension PanelController {
     }
 
     func explain(_ error: ChatFailure) {
+        if service != .chatGPT {
+            let message: String
+            switch (service, error) {
+            case (_, .cancelled): return
+            case (.claude, .authentication):
+                message = localized("Sign in to Claude Code in Terminal, then retry.", "ターミナルで Claude Code にログインしてから再試行してください。")
+            case (.claude, .unavailable), (.claude, .protocolError), (.claude, .processExited):
+                message = localized("Check your Claude Code installation, version and model.", "Claude Code の場所、バージョン、モデルを確認してください。")
+            case (_, .rateLimited):
+                message = localized("Usage limit reached. Try again later.", "利用上限です。時間をおいて再試行してください。")
+            case (_, .timeout):
+                message = localized("The request timed out.", "タイムアウトしました。")
+            case (.ollama, _):
+                message = localized("Start Ollama and check your installed model.", "Ollama を起動し、インストール済みのモデル名を確認してください。")
+            default:
+                message = localized("Claude could not complete this answer. Check your connection.", "Claude の回答を取得できませんでした。接続を確認してください。")
+            }
+            notice(message, localized("Settings", "設定")) { [weak self] in self?.perform(.settings) }
+            return
+        }
         switch error {
         case .authentication where signedIn:
             notice(localized("Signed in. Retry your question.", "ログインしました。質問を再送できます。"),
@@ -701,5 +765,188 @@ extension ChatMode {
         case .perApp: localized("Per-app context", "アプリごとの会話")
         case .temporary: localized("Temporary chat", "一時チャット")
         }
+    }
+}
+
+extension PanelController {
+    static let claudeModels = ["sonnet", "opus", "haiku"]
+
+    func shutdownProviders() async {
+        await (ollama as? OllamaClient)?.shutdown()
+        await (claude as? ClaudeClient)?.shutdown()
+    }
+
+    private func selectedModel(_ target: ChatService) -> String? {
+        switch target {
+        case .chatGPT: return model
+        case .claude: return defaults.string(forKey: "claudeModel")
+        case .ollama: return defaults.string(forKey: "ollamaModel") ?? OllamaClient.defaultModel
+        }
+    }
+
+    private func send(_ question: Question, to chat: ChatSession) -> Bool {
+        let target = chat.context.service
+        let client: any AnswerProvider = switch target {
+        case .chatGPT: provider
+        case .claude: claude
+        case .ollama: ollama
+        }
+        return chat.send(question, via: client, model: selectedModel(target)) != nil
+    }
+
+    private func selectService(_ target: ChatService) {
+        switching = true
+        Task { await switchService(target) }
+    }
+
+    func switchService(_ target: ChatService) async {
+        guard let current = session, current.id == shownSessionID else { switching = false; return }
+        invocation &+= 1
+        let ticket = invocation
+        opening = false
+        switching = true
+        defer { if invocation == ticket { switching = false } }
+        let context = current.context.using(target)
+        guard let chat = await library.open(context), ticket == invocation else { return }
+        show(chat)
+    }
+
+    @objc private func chooseModel() {
+        guard !pane.composer.editor.hasMarkedText() else { return }
+        modelQuery?.cancel()
+        showModels([])
+        let target = service
+        modelQuery = Task { [weak self] in
+            let names: [String]?
+            switch target {
+            case .chatGPT: names = try? await (self?.provider as? CodexClient)?.models()
+            case .ollama: names = try? await (self?.ollama as? OllamaClient)?.models()
+            case .claude: return
+            }
+            guard let names, !Task.isCancelled, let self, self.pane.showingPalette,
+                  self.pane.palette.search.stringValue.isEmpty, self.service == target else { return }
+            self.showModels(names)
+        }
+    }
+
+    private func showModels(_ models: [String]) {
+        typealias Entry = CommandPalette.Entry
+        let target = service
+        let choices: [(ChatService, Command)] = [(.chatGPT, .chatGPT), (.claude, .claude), (.ollama, .ollama)]
+        var entries = choices.map { item, command in
+            Entry((item == target ? "✓  " : "") + item.title, shortcuts.label(command)) { [weak self] in
+                self?.perform(command)
+            }
+        }
+        let current = selectedModel(target)
+        var names = target == .claude ? Self.claudeModels : models
+        if let current, !names.contains(current) { names.append(current) }
+        if target != .ollama { names.insert("", at: 0) }
+        for name in names {
+            let label = name.isEmpty ? localized("Default", "既定値") : name
+            entries.append(Entry(target.title + "  ·  " + label, name == (current ?? "") ? "✓" : "") { [weak self] in
+                guard let self, service == target else { return }
+                let value = name.isEmpty ? nil : name
+                switch target {
+                case .chatGPT:
+                    model = value
+                    defaults.set(value, forKey: "model")
+                case .claude: defaults.set(value, forKey: "claudeModel")
+                case .ollama: defaults.set(value, forKey: "ollamaModel")
+                }
+            })
+        }
+        entries.append(Entry(localized("Configure models…", "モデルの設定…")) { [weak self] in
+            self?.hide(restore: false)
+            self?.showSettings?(target == .chatGPT ? .account : .providers)
+        })
+        present(entries, prompt: localized("Choose AI or model", "AI またはモデルを選択"))
+    }
+
+    private func askAnother() {
+        guard !switching, let chat = session, chat.id == shownSessionID else { return }
+        let draft = pane.composer.editor.string
+        let question = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? chat.exchanges.last?.question : Question(draft, selection: chat.selection)
+        guard let question else {
+            notice(localized("Type a question first.", "まず質問を入力してください。"))
+            return
+        }
+        var entries = ChatService.allCases.filter { $0 != service }.map { target in
+            CommandPalette.Entry(localized("Review for ", "送信内容を確認  ·  ") + target.title) { [weak self] in
+                self?.stage(question, for: target)
+            }
+        }
+        entries.append(CommandPalette.Entry(localized("Compare ChatGPT and Claude…", "ChatGPT と Claude で比較…")) { [weak self] in
+            self?.stage(question, for: .chatGPT, compare: true)
+        })
+        present(entries, prompt: localized("Only this question and its attachment", "この質問と添付だけを使用"))
+    }
+
+    // A fresh destination excludes both source history and unrelated target threads.
+    func stage(_ question: Question, for target: ChatService, compare: Bool = false, replaceTemporary: Bool = false) {
+        guard let current = session, current.id == shownSessionID else { return }
+        let context = current.context.using(target)
+        let targets: [ChatService] = compare ? [.chatGPT, .claude] : [target]
+        for item in targets {
+            guard let other = library.selectedChat(in: current.context.using(item)) else { continue }
+            if other.busy || (other !== current && (!other.draft.isEmpty || other.selection != nil)) {
+                notice(localized("Finish generating or clear the destination draft first.",
+                                 "先に送信先の生成を完了するか、下書きを消してください。"))
+                return
+            }
+        }
+        if context.savedScope == nil {
+            let hasMessages = targets.contains { item in
+                library.selectedChat(in: context.using(item))?.exchanges.isEmpty == false
+            }
+            if hasMessages && !replaceTemporary {
+                let names = targets.map { $0.title }.joined(separator: " / ")
+                notice(localized("Start a fresh temporary chat and clear previous messages for ",
+                                 "次の一時チャットを消去して、新しい会話を開始しますか？ ") + names,
+                       localized("Start fresh", "新しく開始")) { [weak self, weak current] in
+                    guard let self, let current, current === session else { return }
+                    stage(question, for: target, compare: compare, replaceTemporary: true)
+                }
+                return
+            }
+            library.discardTemporary(via: provider, in: context)
+        }
+        let chat = library.newChat(in: context)
+        chat.draft = question.text
+        chat.selection = question.selection
+        show(chat)
+        if compare {
+            notice(localized("Send this question and attachment to ChatGPT and Claude? Return sends to ChatGPT only.",
+                             "この質問と添付を ChatGPT と Claude に送りますか？ Return は ChatGPT のみに送信します。"),
+                   localized("Send to both", "両方に送信")) { [weak self, weak chat] in
+                guard let self, let chat, session === chat, !switching, !chat.busy, chat.exchanges.isEmpty,
+                      !pane.composer.editor.hasMarkedText() else { return }
+                let reviewed = Question(pane.composer.editor.string, selection: chat.selection)
+                guard !reviewed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                let side = context.using(.claude)
+                if side.savedScope == nil { library.discardTemporary(via: provider, in: side) }
+                let other = library.newComparison(in: side)
+                submit(reviewed)
+                comparison = other
+                pane.startComparison()
+                other.didUpdate = { [weak self, weak other] update in
+                    guard let self, let other else { return }
+                    handle(update, from: other)
+                }
+                _ = send(reviewed, to: other)
+                resize()
+            }
+        } else {
+            notice(localized("Review before sending to ", "送信前に内容を確認してください  ·  ") + target.title)
+        }
+    }
+
+    private func endComparison() {
+        guard comparison != nil else { return }
+        comparison = nil
+        pane.endComparison()
+        if session?.id == shownSessionID { refresh() }
+        resize()
     }
 }

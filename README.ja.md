@@ -2,7 +2,7 @@
 
 [English](README.md) · [デモを見る](docs/design/demo.gif) · [プライバシー](PRIVACY.md) · [開発に参加する](CONTRIBUTING.md)
 
-エディタで手を止めたら **⌥ Space** で質問。回答を最後まで読み、**Esc** で元の入力位置に戻れます。NekoPane は macOS のメニューバーに常駐するネイティブアプリです。別途インストールした Codex CLI の [App Server](https://learn.chatgpt.com/docs/app-server) を通じて質問します。
+エディタで手を止めたら **⌥ Space** で質問。回答を最後まで読み、**Esc** で元の入力位置に戻れます。NekoPane は macOS のメニューバーに常駐するネイティブアプリです。ChatGPT（Codex CLI の [App Server](https://learn.chatgpt.com/docs/app-server)）、Claude（Claude Code）、Ollama から送信先を選べます。
 
 ![三毛猫が休むパネルに、Go の defer の実行順、色分けしたサンプルコード、実行結果を表示した画面](docs/design/answer-panel.png)
 
@@ -10,7 +10,7 @@
 
 ## Mac で起動する
 
-動作対象は **macOS 14 以降** の Apple シリコン搭載 Mac と Intel Mac です。ソースからビルドするには、**Xcode 26** が動く新しい macOS が必要です。使用する Xcode の[対応バージョン表](https://developer.apple.com/support/xcode/)を確認してください。質問するには、Codex を利用できるプランと[公式の Codex CLI](https://developers.openai.com/codex/cli) が必要です。CI の検証には `0.178.0` を使っています。App Server の実験的な機能はバージョンによって変わる場合があります。
+動作対象は **macOS 14 以降** の Apple シリコン搭載 Mac と Intel Mac です。ソースからビルドするには、**Xcode 26** が動く新しい macOS が必要です。使用する Xcode の[対応バージョン表](https://developer.apple.com/support/xcode/)を確認してください。ChatGPT で質問するには、Codex を利用できるプランと[公式の Codex CLI](https://developers.openai.com/codex/cli) が必要です。CI の検証には `0.178.0` を使っています。App Server の実験的な機能はバージョンによって変わる場合があります。
 
 ```sh
 git clone https://github.com/kobadaidesu/NekoPane.git
@@ -19,6 +19,8 @@ scripts/build.sh
 open dist/NekoPane.app
 ```
 
+Claude と Ollama は単独でも利用できます。下の「AI を選ぶ」から使いたいサービスを設定してください。ChatGPT を使う場合は次の手順でログインします。
+
 1. メニューバーの猫をクリックして [**「設定」→「ChatGPT」**](docs/design/settings-account.png) を開きます。CLI が見つからなければ「選択…」から信頼できる `codex` 実行ファイルを指定します。Node.js 経由でターミナルからしか起動できない場合は、同梱のネイティブ実行ファイルを選びます。
 2. **「ChatGPT でログイン」** を押し、ブラウザで手続きを終えます。設定に戻り、必要に応じて「再確認」を押します。Codex が NekoPane 専用の認証情報をキーチェーンで管理します。プランの利用上限が適用されます。
 3. VS Code で **⌥ Space** を押し、「Go の defer はどんな順番で実行される？」と入力して **Return** で送信します。続けて「引数の値はいつ決まる？」と聞いてみてください。回答の途中でも上にスクロールして読み返せます。**Esc** でエディタに戻り、再び開くと会話の続きが表示されます。
@@ -26,6 +28,20 @@ open dist/NekoPane.app
 ブラウザに `persist_failed` と `A default keychain could not be found` が出た場合は、猫のメニューから NekoPane を終了し、0.1.2 以降に入れ替えます。起動後、猫のメニューでバージョンを確認します。組織のルールで許可されている場合は **設定 → ChatGPT → 今回だけログイン** を選び、新しく開いたブラウザでログインしてください。非表示中も Codex を起動したままにし、ログアウトか終了まで認証情報をメモリに保持します。Codex を再起動したら再ログインが必要です。会話履歴の保存設定は変わりません。
 
 ZIP と DMG の作り方は[配布ガイド](docs/Release.md)にあります。開発版はアドホック署名のため、ダウンロードしたファイルは Gatekeeper が起動を止める場合があります。手元で試すには信頼できるソースからビルドしてください。
+
+## AI を選ぶ
+
+**⌥ Space** でパネルを開き、送信ボタンの横の AI 名をクリックするか、次のキーで切り替えます。最後に選んだ AI を記憶します。下書きと会話履歴は、どのモードでも AI ごとに分かれています。
+
+| キー | 送信先 | 初期設定 |
+| --- | --- | --- |
+| ⌘ 1 | ChatGPT | 「設定 → ChatGPT」でログインします。 |
+| ⌘ 2 | Claude | `--safe-mode` 対応の [Claude Code](https://code.claude.com/docs/en/setup) を導入し、ターミナルでログインします。未検出なら「設定 → Claude / Ollama」で実行ファイルを指定します。 |
+| ⌘ 3 | Ollama | [Ollama](https://ollama.com/download/mac) を起動し、`ollama list` にあるモデルを選びます。既定のモデルは `ollama pull qwen3:4b` で取得できます。 |
+
+**⇧ ⌘ M** でモデルを選べます。**⇧ ⌘ R** では下書きがあればその内容、空なら直前の質問を使います。別の AI を選ぶと、新規会話に質問と添付だけが入ります。内容を編集し、不要な添付を外してから Return で送信します。数字キーでの切り替えだけでは送信されません。
+
+**「ChatGPT と Claude で比較」** を選び、内容を確認して **「両方に送信」** を押すと、2 件のリクエストを送ります。Return だけなら ChatGPT に送ります。回答は左右に並び、幅が狭いときは上下に並びます。各 AI に切り替えると個別に続きを質問できます。利用上限や料金は送信先ごとに適用されます。
 
 ## 会話を切り替える
 
@@ -55,6 +71,9 @@ ZIP と DMG の作り方は[配布ガイド](docs/Release.md)にあります。�
 | ⌘ P | 最前面への固定を切り替える |
 | ⌘ ↑ ／ ⌘ ↓ | 現在のモードとアプリに対応する前後の会話へ移る |
 | ⌘ K | コマンドを検索する、会話履歴を開く |
+| ⌘ 1 / 2 / 3 | ChatGPT、Claude、Ollama に切り替える |
+| ⇧ ⌘ M | AI とモデルを選ぶ |
+| ⇧ ⌘ R | 別の AI に送る内容を確認する、回答を比較する |
 | ⌘ , | 設定を開く |
 | ⌘ . | 途中までの回答を残して生成を止める |
 | Page Up ／ Page Down | 入力位置を保ったまま会話を 1 ページずつ読む |
@@ -66,7 +85,7 @@ MacBook では **fn + ↑ ／ ↓** でページ移動、**fn + ← ／ →** �
 
 ## 送信内容と保存先
 
-アプリ識別子は Mac 内で会話を選ぶために使います。画面の読み取りや ChatGPT の会話・メモリの取り込みは行いません。送信すると、質問と添付テキストが Codex に渡ります。同じ会話の過去の発言も OpenAI に送られることがあります。テキストでの応答を要求し、シェル、ファイル編集、ウェブ検索を無効にしています。
+アプリ識別子は Mac 内で会話を選ぶために使います。画面の読み取りや ChatGPT の会話・メモリの取り込みは行いません。送信先の AI に質問と添付が渡ります。ChatGPT は Codex の同じスレッドを使い、Claude Code と Ollama は同じ会話の完了済みの質問と回答を続きの質問に含めます。
 
 通常の会話は添付内容を含めて `~/Library/Application Support/NekoPane` 内の **SQLite に平文で保存**します。Codex 側にも記録が残る場合があります。ログアウト後も Mac に履歴が残るので、アカウントを変えたときは新規会話を始めてください。[プライバシーと削除方法](PRIVACY.md)・[セキュリティ](SECURITY.md)もご覧ください。
 

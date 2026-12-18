@@ -6,13 +6,17 @@ public struct ChatRequest: Sendable {
     public let temporary: Bool
     public let text: String
     public let model: String?
+    public let history: [Exchange]
 
-    public init(id: UUID, threadID: String?, temporary: Bool, text: String, model: String? = nil) {
+    public init(
+        id: UUID, threadID: String?, temporary: Bool, text: String, model: String? = nil, history: [Exchange] = []
+    ) {
         self.id = id
         self.threadID = threadID
         self.temporary = temporary
         self.text = text
         self.model = model
+        self.history = history
     }
 }
 

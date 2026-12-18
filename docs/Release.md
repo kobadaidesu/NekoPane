@@ -2,7 +2,7 @@
 
 ## Build the app on your Mac
 
-Use Xcode 26 for Liquid Glass on macOS 26. The universal app supports Apple silicon and Intel Macs on macOS 14 or later. Install the Codex CLI separately to send questions.
+Use Xcode 26 for Liquid Glass on macOS 26. The universal app supports Apple silicon and Intel Macs on macOS 14 or later. Install the client for your chosen service separately. See [service setup](../README.md#choose-an-ai).
 
 Run these commands from the repository root.
 

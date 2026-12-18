@@ -89,8 +89,13 @@ public final class ChatLibrary {
         if try await session.delete(via: provider) { remove(session) }
     }
 
-    public func discardTemporary(via provider: any AnswerProvider) {
-        for session in Array(cached.values) where session.context.savedScope == nil {
+    public func selectedChat(in context: ChatContext) -> ChatSession? {
+        selected[context].flatMap { cached[$0] }
+    }
+
+    public func discardTemporary(via provider: any AnswerProvider, in context: ChatContext? = nil) {
+        for session in Array(cached.values)
+        where session.context.savedScope == nil && (context == nil || session.context == context) {
             session.end(via: provider)
             remove(session)
         }
@@ -113,6 +118,13 @@ public final class ChatLibrary {
             recentlyVisited.removeAll { $0 == id }
             localOrder.removeAll { $0 == id }
         }
+    }
+
+    public func newComparison(in context: ChatContext) -> ChatSession {
+        let primary = current
+        let second = newChat(in: context)
+        current = primary
+        return second
     }
 
     private func select(_ session: ChatSession) -> ChatSession {

@@ -21,7 +21,12 @@ import NekoCore
         .lastPage: Shortcut(119),
         .palette: Shortcut(40, .command),
         .settings: Shortcut(43, .command),
-        .stop: Shortcut(47, .command)
+        .stop: Shortcut(47, .command),
+        .chatGPT: Shortcut(18, .command),
+        .claude: Shortcut(19, .command),
+        .ollama: Shortcut(20, .command),
+        .chooseModel: Shortcut(46, [.command, .shift]),
+        .askAnother: Shortcut(15, [.command, .shift])
     ]
     #expect(defaults.count == Command.allCases.count)
     #expect(Set(defaults.values).count == defaults.count)
@@ -112,4 +117,12 @@ import NekoCore
         #expect(restored.localCommand(for: Shortcut(code, .control)) == command)
         try map.set(bare, for: command)
     }
+}
+
+@Test func upgradingPreservesCustomShortcutsThatUsedNewDefaults() throws {
+    let old = try JSONEncoder().encode(["toggle": Shortcut(18, .command), "pin": Shortcut(46, [.command, .shift])])
+    let keys = ShortcutMap(restoring: old)
+    #expect(keys[.toggle] == Shortcut(18, .command))
+    #expect(keys[.pin] == Shortcut(46, [.command, .shift]))
+    #expect(Set(Command.allCases.map { keys[$0] }).count == Command.allCases.count)
 }
