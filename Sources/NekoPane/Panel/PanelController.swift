@@ -15,6 +15,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     private(set) var service: ChatService
     private var comparison: ChatSession?
     private var modelQuery: Task<Void, Never>?
+    private var switching = false
+    var isGenerating: Bool { session?.busy == true || comparison?.busy == true }
     var showSettings: ((PreferencesTab) -> Void)?
     var didChange: (() -> Void)?
     var frameChanged: (() -> Void)?
@@ -71,7 +73,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         pane.composer.submit.invoke = { [weak self] in
             guard let self else { return }
-            if session?.busy == true { perform(.stop) } else { perform(.send) }
+            if isGenerating { perform(.stop) } else { perform(.send) }
         }
         pane.composer.changed = { [weak self] text in
             guard let self, let session, shownSessionID == session.id else { return }
@@ -101,7 +103,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case .attach:
             invoke(attach: true)
         case .send:
-            guard !pane.composer.editor.hasMarkedText(), let session, !session.busy else { return }
+            guard !pane.composer.editor.hasMarkedText(), let session, !isGenerating, !switching else { return }
             submit(Question(pane.composer.editor.string, selection: session.selection))
         case .newline:
             pane.composer.editor.insertNewlineIgnoringFieldEditor(nil)
@@ -189,6 +191,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         invocation &+= 1
         let ticket = invocation
         opening = true
+        switching = false
         Task {
             let interval = signposter.beginInterval("Invoke")
             defer { signposter.endInterval("Invoke", interval) }
@@ -230,6 +233,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     func hide(restore: Bool = true) {
         invocation &+= 1
         opening = false
+        switching = false
         guard visible else { return }
         modelQuery?.cancel()
         if pane.showingPalette { pane.palette.close(); pane.updateVisibility() }
@@ -319,7 +323,7 @@ final class PanelController: NSObject, NSWindowDelegate {
                    localized("Settings", "設定")) { [weak self] in self?.perform(.settings) }
         }
         library.trim(via: provider)
-        pane.state(for: next, pinned: pinned, visible: orderingFront || visible)
+        pane.state(for: next, pinned: pinned, visible: orderingFront || visible, comparing: comparison?.busy == true)
         displayedPhase = next.phase
         if !orderingFront { didChange?() }
         #if NEKOPANE_DIAGNOSTICS
@@ -331,7 +335,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func submit(_ question: Question) {
         guard let session, session.id == shownSessionID else { return }
-        guard !session.busy else { return }
+        guard !isGenerating, !switching else { return }
         endComparison()
         if send(question, to: session) {
             pane.composer.load("")
@@ -352,7 +356,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         if source === comparison {
             pane.updateComparison(update, from: source)
-            if case .finished = update { didChange?() }
+            switch update {
+            case .began, .finished: refresh()
+            default: break
+            }
             return
         }
         guard visible, session === source, source === renderedSession else {
@@ -448,7 +455,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func refresh() {
         guard let session else { return }
         displayedPhase = session.phase
-        pane.state(for: session, pinned: pinned, visible: visible)
+        pane.state(for: session, pinned: pinned, visible: visible, comparing: comparison?.busy == true)
         didChange?()
     }
 
@@ -605,15 +612,15 @@ private extension PanelController {
         if session?.lastAnswer != nil {
             rows.append(item(localized("Copy answer and hide", "回答をコピーして閉じる"), .copyAndHide))
         }
-        if let session, !session.busy, !session.exchanges.isEmpty {
+        if let session, !isGenerating, !session.exchanges.isEmpty {
             rows.append(Entry(session.retryLabel) { [weak self] in self?.regenerate() })
         }
-        if session?.busy == true { rows.append(item(localized("Stop generating", "生成を停止"), .stop)) }
+        if isGenerating { rows.append(item(localized("Stop generating", "生成を停止"), .stop)) }
         for target in ChatMode.allCases where target != mode {
             rows.append(Entry(target.label) { [weak self] in self?.switchMode(target) })
         }
         rows.append(item(localized("Settings…", "設定…"), .settings))
-        if session?.busy == false && session?.exchanges.isEmpty == false && session?.context.savedScope != nil {
+        if !isGenerating && session?.exchanges.isEmpty == false && session?.context.savedScope != nil {
             rows.append(Entry(localized("Delete local conversation…", "ローカルの会話を削除…")) { [weak self] in
                 self?.confirmDeletion()
             })
@@ -788,14 +795,17 @@ extension PanelController {
     }
 
     private func selectService(_ target: ChatService) {
+        switching = true
         Task { await switchService(target) }
     }
 
     func switchService(_ target: ChatService) async {
-        guard let current = session, current.id == shownSessionID else { return }
+        guard let current = session, current.id == shownSessionID else { switching = false; return }
         invocation &+= 1
         let ticket = invocation
         opening = false
+        switching = true
+        defer { if invocation == ticket { switching = false } }
         let context = current.context.using(target)
         guard let chat = await library.open(context), ticket == invocation else { return }
         show(chat)
@@ -854,7 +864,7 @@ extension PanelController {
     }
 
     private func askAnother() {
-        guard let chat = session, chat.id == shownSessionID else { return }
+        guard !switching, let chat = session, chat.id == shownSessionID else { return }
         let draft = pane.composer.editor.string
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? chat.exchanges.last?.question : Question(draft, selection: chat.selection)
@@ -874,7 +884,7 @@ extension PanelController {
     }
 
     // A fresh destination excludes both source history and unrelated target threads.
-    func stage(_ question: Question, for target: ChatService, compare: Bool = false) {
+    func stage(_ question: Question, for target: ChatService, compare: Bool = false, replaceTemporary: Bool = false) {
         guard let current = session, current.id == shownSessionID else { return }
         let context = current.context.using(target)
         let targets: [ChatService] = compare ? [.chatGPT, .claude] : [target]
@@ -887,6 +897,19 @@ extension PanelController {
             }
         }
         if context.savedScope == nil {
+            let hasMessages = targets.contains { item in
+                library.selectedChat(in: context.using(item))?.exchanges.isEmpty == false
+            }
+            if hasMessages && !replaceTemporary {
+                let names = targets.map { $0.title }.joined(separator: " / ")
+                notice(localized("Start a fresh temporary chat and clear previous messages for ",
+                                 "次の一時チャットを消去して、新しい会話を開始しますか？ ") + names,
+                       localized("Start fresh", "新しく開始")) { [weak self, weak current] in
+                    guard let self, let current, current === session else { return }
+                    stage(question, for: target, compare: compare, replaceTemporary: true)
+                }
+                return
+            }
             library.discardTemporary(via: provider, in: context)
         }
         let chat = library.newChat(in: context)
@@ -897,7 +920,7 @@ extension PanelController {
             notice(localized("Send this question and attachment to ChatGPT and Claude? Return sends to ChatGPT only.",
                              "この質問と添付を ChatGPT と Claude に送りますか？ Return は ChatGPT のみに送信します。"),
                    localized("Send to both", "両方に送信")) { [weak self, weak chat] in
-                guard let self, let chat, session === chat, !chat.busy, chat.exchanges.isEmpty,
+                guard let self, let chat, session === chat, !switching, !chat.busy, chat.exchanges.isEmpty,
                       !pane.composer.editor.hasMarkedText() else { return }
                 let reviewed = Question(pane.composer.editor.string, selection: chat.selection)
                 guard !reviewed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -923,6 +946,7 @@ extension PanelController {
         guard comparison != nil else { return }
         comparison = nil
         pane.endComparison()
+        if session?.id == shownSessionID { refresh() }
         resize()
     }
 }

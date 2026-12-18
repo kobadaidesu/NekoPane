@@ -79,6 +79,29 @@ struct ProviderPanelTests {
         #expect(library.selectedChat(in: context.using(.claude)) == nil)
     }
 
+    @Test func returnDuringASwitchCannotSendThePreviousDraft() async throws {
+        _ = NSApplication.shared
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let library = ChatLibrary(store: nil)
+        let gpt = Recorder("GPT")
+        let claude = Recorder("Claude")
+        let panel = PanelController(library: library, provider: gpt, shortcuts: Shortcuts(defaults: defaults), defaults: defaults)
+        panel.claude = claude
+        let first = library.newChat(in: .temporary(UUID()))
+        first.draft = "private draft"
+        panel.show(first)
+        panel.perform(.claude)
+        panel.perform(.send)
+        for _ in 0..<100 where panel.service != .claude { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(panel.service == .claude)
+        #expect(first.draft == "private draft")
+        #expect(panel.session?.draft == "")
+        #expect(await gpt.requests.isEmpty)
+        #expect(await claude.requests.isEmpty)
+    }
+
     @Test func compareRequiresConfirmationAndCreatesIndependentSavedChats() async throws {
         _ = NSApplication.shared
         let domain = UUID().uuidString

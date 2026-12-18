@@ -11,6 +11,8 @@ In private, include the NekoPane version or commit, macOS version, Codex CLI ver
 - Build from a trusted checkout. Development builds use an ad hoc signature. See the [release guide](docs/Release.md) for signing, notarization, and integrity checks.
 - Install the [official Codex CLI](https://developers.openai.com/codex/cli). Keep its installation and executable search path under trusted control. NekoPane can launch the CLI as your macOS user when you open **Settings > ChatGPT**. Check the displayed path before signing in.
 - Keep NekoPane's Codex profile free of custom configuration.
+- Use a trusted [Claude Code](https://code.claude.com/docs/en/setup) executable. It runs with your account's permissions. NekoPane requests safe mode, an empty tool list, strict MCP configuration and no CLI session persistence. Managed policies may still apply.
+- Check that your own Ollama server listens on port 11434 and that you selected a local model. Any service listening there can receive the full prompt.
 - Grant Accessibility access only if you use selection capture. Revoke it in **System Settings > Privacy & Security > Accessibility**.
 - Treat selected material, generated code, and links as untrusted. Review code before running it. Following a web link can send information to its destination.
 

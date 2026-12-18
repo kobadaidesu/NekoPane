@@ -95,17 +95,17 @@ final class PaneView: NSView {
         updateVisibility()
     }
 
-    func state(for session: ChatSession, pinned: Bool, visible: Bool) {
+    func state(for session: ChatSession, pinned: Bool, visible: Bool, comparing: Bool = false) {
         hasTranscript = !session.exchanges.isEmpty
         let temporary = session.context.savedScope == nil
         composer.serviceButton.title = session.context.service.title
-        composer.configure(expanded: hasTranscript, generating: session.busy, temporary: temporary)
+        composer.configure(expanded: hasTranscript, generating: session.busy || comparing, temporary: temporary)
         let label = pinned ? localized("Unpin", "固定を解除") : localized("Pin", "最前面に固定")
         pin.set(pinned ? "pin.fill" : "pin", label)
         pin.contentTintColor = pinned ? .controlAccentColor : .secondaryLabelColor
         showsStatus = hasTranscript || pinned
         copy.isEnabled = session.lastAnswer != nil
-        retry.isEnabled = !session.busy && hasTranscript
+        retry.isEnabled = !session.busy && !comparing && hasTranscript
         retry.set("arrow.clockwise", session.retryLabel)
         switch session.phase {
         case .waiting: hint.stringValue = localized("Thinking…", "考え中…")
